@@ -10,6 +10,7 @@ TOOLCHAIN := $(OO_PS4_TOOLCHAIN)
 PKGDIR := $(TOOLCHAIN)/bin/linux
 INTDIR := build
 PKG := $(CONTENT_ID).pkg
+CPYTHON_LIB := build/cpython/libpython3.15.a
 
 CXX := clang++
 LD := ld.lld
@@ -36,6 +37,7 @@ check-toolchain:
 	@test -n "$(TOOLCHAIN)" || (echo "OO_PS4_TOOLCHAIN is not set."; exit 1)
 	@test -f "$(TOOLCHAIN)/link.x" || (echo "OpenOrbis link.x was not found."; exit 1)
 	@test -f "$(TOOLCHAIN)/lib/crt1.o" || (echo "OpenOrbis crt1.o was not found."; exit 1)
+	@test -s "$(CPYTHON_LIB)" || (echo "CPython 3.15.3 static library was not built."; exit 1)
 	@test -x "$(PKGDIR)/create-fself" || (echo "create-fself was not found."; exit 1)
 	@test -x "$(PKGDIR)/create-gp4" || (echo "create-gp4 was not found."; exit 1)
 	@test -x "$(PKGDIR)/PkgTool.Core" || (echo "PkgTool.Core was not found."; exit 1)
@@ -50,7 +52,7 @@ $(INTDIR)/%.o: src/%.cpp | $(INTDIR) check-toolchain
 
 # create-fself writes the final eboot.bin via --eboot.
 # Keep its intermediate OELF separate; never overwrite eboot.bin with it.
-eboot.bin: $(OBJECTS) | check-toolchain
+eboot.bin: $(OBJECTS) $(CPYTHON_LIB) | check-toolchain
 	$(LD) $(OBJECTS) -o $(INTDIR)/IDE.elf $(LDFLAGS)
 	$(PKGDIR)/create-fself -in=$(INTDIR)/IDE.elf -out=$(INTDIR)/IDE.oelf --eboot "eboot.bin" --paid 0x3800000000000011
 	test -s eboot.bin
