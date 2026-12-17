@@ -23,6 +23,11 @@ jobs:
       - name: Checkout IDE
         uses: actions/checkout@v4
 
+      - name: Set up matching CPython build interpreter
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.15.3"
+
       - name: Cache OpenOrbis toolchain archive and extracted SDK
         uses: actions/cache@v4
         with:
@@ -63,6 +68,8 @@ jobs:
 
       - name: Cross-build CPython 3.15.3 for PS4
         run: |
+          echo "Build interpreter: $(python3 --version)"
+          export PYTHON_FOR_BUILD="$(command -v python3)"
           bash scripts/build-cpython.sh
           test -s build/cpython/libpython3.15.a
           ls -lh build/cpython/libpython3.15.a
