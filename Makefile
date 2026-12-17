@@ -8,7 +8,7 @@ CONTENT_ID := IV0000-IDE000001_00-IDE0000000000000
 
 TOOLCHAIN := $(OO_PS4_TOOLCHAIN)
 PKGDIR := $(TOOLCHAIN)/bin/linux
-INTDIR := build
+INTDIR := build/ide
 PKG := $(CONTENT_ID).pkg
 CPYTHON_LIB := build/cpython/libpython3.15.a
 
