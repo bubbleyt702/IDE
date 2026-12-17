@@ -1,15 +1,10 @@
 # IDE - OpenOrbis PS4 native application bootstrap
 # Requires OO_PS4_TOOLCHAIN to point to an installed OpenOrbis toolchain.
 
-TITLE       := IDE
-VERSION     := 0.1
-TITLE_ID    := IDE000001
-CONTENT_ID  := IV0000-IDE000001_00-IDEHOMEbrew0001
-
-TOOLCHAIN   := $(OO_PS4_TOOLCHAIN)
-PROJDIR     := src
-BUILDDIR    := build
-TARGET      := eboot.bin
+TOOLCHAIN := $(OO_PS4_TOOLCHAIN)
+PROJDIR   := src
+BUILDDIR  := build
+TARGET    := eboot.bin
 
 ifeq ($(strip $(TOOLCHAIN)),)
 $(error OO_PS4_TOOLCHAIN is not set. Point it to your OpenOrbis toolchain directory.)
@@ -17,12 +12,12 @@ endif
 
 UNAME_S := $(shell uname -s)
 ifeq ($(UNAME_S),Linux)
-    CXX := clang++
-    LD  := ld.lld
+    CXX  := clang++
+    LD   := ld.lld
     CDIR := linux
 else ifeq ($(UNAME_S),Darwin)
-    CXX := /usr/local/opt/llvm/bin/clang++
-    LD  := /usr/local/opt/llvm/bin/ld.lld
+    CXX  := /usr/local/opt/llvm/bin/clang++
+    LD   := /usr/local/opt/llvm/bin/ld.lld
     CDIR := macos
 else
     $(error Unsupported build host: $(UNAME_S))
@@ -45,18 +40,21 @@ all: $(TARGET)
 
 check-toolchain:
 	@test -x "$(TOOLCHAIN)/bin/$(CDIR)/create-fself" || (echo "OpenOrbis create-fself was not found."; exit 1)
+	@test -f "$(TOOLCHAIN)/link.x" || (echo "OpenOrbis linker script was not found."; exit 1)
 	@test -f "$(TOOLCHAIN)/lib/crt1.o" || (echo "OpenOrbis crt1.o was not found."; exit 1)
+	@command -v "$(CXX)" >/dev/null || (echo "clang++ was not found in PATH."; exit 1)
+	@command -v "$(LD)" >/dev/null || (echo "ld.lld was not found in PATH."; exit 1)
 
 $(BUILDDIR):
 	mkdir -p $(BUILDDIR)
 
-$(BUILDDIR)/%.o: $(PROJDIR)/%.cpp | $(BUILDDIR)
+$(BUILDDIR)/%.o: $(PROJDIR)/%.cpp | $(BUILDDIR) check-toolchain
 	$(CXX) $(CXXFLAGS) -o $@ $<
 
-$(ELF): $(OBJECTS) linker.x
+$(ELF): $(OBJECTS)
 	$(LD) $(OBJECTS) -o $@ $(LDFLAGS)
 
-$(TARGET): $(ELF) | check-toolchain
+$(TARGET): $(ELF)
 	$(TOOLCHAIN)/bin/$(CDIR)/create-fself -in=$(ELF) -out=$(TARGET) --eboot "eboot.bin" --paid 0x3800000000000011
 
 clean:
