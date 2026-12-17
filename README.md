@@ -1,2 +1,3 @@
 # IDE
-An ide made for PS4 for writing ral codes 
+An ide made for PS4 for writing real 
+codes 
