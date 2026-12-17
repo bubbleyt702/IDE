@@ -1,4 +1,4 @@
-name: Build PS4 Homebrew
+name: Build IDE for PS4
 
 on:
   push:
@@ -15,57 +15,85 @@ permissions:
 jobs:
   build:
     name: OpenOrbis build and PKG
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     env:
-      OO_PS4_TOOLCHAIN: ${{ github.workspace }}/OpenOrbis/PS4Toolchain
-      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1"
-      DOTNET_BUNDLE_EXTRACT_BASE_DIR: ${{ runner.temp }}/dotnet-bundle
+      VERSION: "01.00"
 
     steps:
       - name: Checkout IDE
         uses: actions/checkout@v4
 
-      - name: Install Ubuntu build dependencies and OpenSSL 1.1
+      - name: Cache OpenOrbis toolchain archive and extracted SDK
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/oo
+            oo.tar.gz
+          key: ide-openorbis-toolchain-v0.5.4-llvm18-v1
+
+      - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential clang-18 lld-18 llvm-18 \
-            libicu74 ca-certificates curl tar unzip
-          curl -fsSLO https://security.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb
-          echo "7cf39d70a639017d1dd7c8d36daa2258063608688e449fddf40ffdd46f992a78  libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb" | sha256sum --check
-          sudo dpkg -i libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb
-          ldconfig -p | grep -E 'libssl\.so\.1\.1|libcrypto\.so\.1\.1'
+          sudo apt-get install -y make curl libicu-dev clang lld python3 librsvg2-bin imagemagick file
 
-      - name: Install OpenOrbis toolchain v0.5.4
+      - name: Install libssl1.1 for PkgTool.Core
         run: |
-          curl -fL --retry 3 \
-            https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz \
-            -o "$RUNNER_TEMP/openorbis-toolchain.tar.gz"
-          mkdir -p "$GITHUB_WORKSPACE/OpenOrbis"
-          tar -xzf "$RUNNER_TEMP/openorbis-toolchain.tar.gz" -C "$GITHUB_WORKSPACE/OpenOrbis"
-          test -f "$OO_PS4_TOOLCHAIN/link.x"
-          test -x "$OO_PS4_TOOLCHAIN/bin/linux/create-fself"
-          test -x "$OO_PS4_TOOLCHAIN/bin/linux/create-gp4"
-          test -x "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core"
-          chmod +x "$OO_PS4_TOOLCHAIN"/bin/linux/*
+          url="https://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb"
+          curl -fL --retry 3 --retry-delay 2 "$url" -o libssl1.1.deb
+          sudo dpkg -i libssl1.1.deb
+          ldconfig -p | grep 'libssl.so.1.1'
 
-      - name: Verify PkgTool.Core OpenSSL dependency
+      - name: Download OpenOrbis Toolchain v0.5.4
         run: |
-          ldd "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" || true
-          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" 2>&1 | head -n 20 || true
+          if [ ! -s oo.tar.gz ]; then
+            curl -fsSL https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz -o oo.tar.gz
+          fi
+          mkdir -p "$HOME/oo"
+          if ! find "$HOME/oo" -name link.x -print -quit | grep -q .; then
+            tar -xzf oo.tar.gz -C "$HOME/oo"
+          fi
+          linker_script="$(find "$HOME/oo" -name link.x -print -quit)"
+          test -n "$linker_script"
+          toolchain_root="$(dirname "$linker_script")"
+          echo "OO_PS4_TOOLCHAIN=$toolchain_root" >> "$GITHUB_ENV"
+          echo "OpenOrbis toolchain: $toolchain_root"
+          test -x "$toolchain_root/bin/linux/create-fself"
+          test -x "$toolchain_root/bin/linux/create-gp4"
+          test -x "$toolchain_root/bin/linux/PkgTool.Core"
+
+      - name: Prepare PS4 package assets
+        run: |
+          mkdir -p sce_sys/about sce_module
+          rsvg-convert -w 512 -h 512 assets/icon0.svg -o sce_sys/icon0-rgba.png
+          convert sce_sys/icon0-rgba.png -background black -alpha remove -alpha off -depth 8 PNG24:sce_sys/icon0.png
+          rm sce_sys/icon0-rgba.png
+          file sce_sys/icon0.png | grep -E '512 x 512, 8-bit/color RGB'
+
+          right_sprx="$(find "$OO_PS4_TOOLCHAIN" -type f -name right.sprx -print -quit)"
+          libc_module="$(find "$OO_PS4_TOOLCHAIN" -type f -name libc.prx -print -quit)"
+          fios_module="$(find "$OO_PS4_TOOLCHAIN" -type f -name libSceFios2.prx -print -quit)"
+
+          test -n "$right_sprx"
+          test -n "$libc_module"
+          test -n "$fios_module"
+
+          cp "$right_sprx" sce_sys/about/right.sprx
+          cp "$libc_module" sce_module/libc.prx
+          cp "$fios_module" sce_module/libSceFios2.prx
+          ls -lh sce_sys/icon0.png sce_sys/about/right.sprx sce_module/
 
       - name: Build executable and PS4 PKG
         run: |
-          export PATH="/usr/lib/llvm-18/bin:$PATH"
           make clean
           make
+          test -s eboot.bin
+          test -s "IV0000-IDE000001_00-IDE00000000000000.pkg"
+          ls -lh eboot.bin *.pkg
 
-      - name: Upload PS4 package and executable
+      - name: Upload PS4 package artifact
         uses: actions/upload-artifact@v4
         with:
           name: IDE-v0.1-PS4-PKG
-          path: |
-            *.pkg
-            eboot.bin
-            pkg.gp4
+          path: IV0000-IDE000001_00-IDE00000000000000.pkg
           if-no-files-found: error
+          retention-days: 30
