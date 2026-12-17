@@ -39,7 +39,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y make curl libicu-dev clang lld python3 librsvg2-bin imagemagick file
+          sudo apt-get install -y make curl libicu-dev clang lld llvm python3 librsvg2-bin imagemagick file
 
       - name: Install libssl1.1 for PkgTool.Core
         run: |
@@ -69,7 +69,9 @@ jobs:
       - name: Cross-build CPython 3.15.3 for PS4
         run: |
           echo "Build interpreter: $(python3 --version)"
-          export PYTHON_FOR_BUILD="$(command -v python3)"
+          export PYTHON_FOR_BUILD="$pythonLocation/bin/python3"
+          test -x "$PYTHON_FOR_BUILD"
+          "$PYTHON_FOR_BUILD" --version
           bash scripts/build-cpython.sh
           test -s build/cpython/libpython3.15.a
           ls -lh build/cpython/libpython3.15.a
