@@ -16,7 +16,7 @@ CXX := clang++
 LD := ld.lld
 
 LIBS := -lc -lkernel -lc++ -lSceLibcInternal
-CXXFLAGS := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -O2 \
+CXXFLAGS := --target=x86_64-pc-freebsd12-elf -D__ORBIS__ -DPS4 -fshort-wchar -fPIC -funwind-tables -c -O2 \
             -isysroot $(TOOLCHAIN) \
             -isystem $(TOOLCHAIN)/include \
             -isystem $(TOOLCHAIN)/include/c++/v1
