@@ -108,6 +108,9 @@ ac_cv_func_pthread_set_name_np=yes
 ac_cv_func_pthread_getthreadid_np=no
 ac_cv_func_chflags=no
 ac_cv_func_memfd_create=no
+# The target-side getaddrinfo behavior probe cannot execute during a cross-build.
+# Keep the link-time symbol check enabled; use CPython's cross-build cache override.
+ac_cv_buggy_getaddrinfo=no
 EOF
 
 CONFIG_SITE="$WORK_DIR/orbis-config.site" \
@@ -117,8 +120,7 @@ CONFIG_SITE="$WORK_DIR/orbis-config.site" \
   --with-build-python="$PYTHON_FOR_BUILD" \
   --disable-shared \
   --without-ensurepip \
-  --disable-test-modules \
-  --enable-ipv6
+  --disable-test-modules
 
 make -j2 libpython3.15.a
 test -s libpython3.15.a
