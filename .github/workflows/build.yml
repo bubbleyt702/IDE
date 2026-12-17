@@ -14,24 +14,58 @@ permissions:
 
 jobs:
   build:
-    name: OpenOrbis build
-    runs-on: ubuntu-latest
+    name: OpenOrbis build and PKG
+    runs-on: ubuntu-24.04
+    env:
+      OO_PS4_TOOLCHAIN: ${{ github.workspace }}/OpenOrbis/PS4Toolchain
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1"
+      DOTNET_BUNDLE_EXTRACT_BASE_DIR: ${{ runner.temp }}/dotnet-bundle
+
     steps:
       - name: Checkout IDE
         uses: actions/checkout@v4
 
-      - name: Build with the official OpenOrbis toolchain container
+      - name: Install Ubuntu build dependencies and OpenSSL 1.1
         run: |
-          docker run --rm \
-            --user "$(id -u):$(id -g)" \
-            --volume "$GITHUB_WORKSPACE:/workspace" \
-            --workdir /workspace \
-            openorbisofficial/toolchain:latest \
-            bash -lc 'make clean && make'
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang-18 lld-18 llvm-18 \
+            libicu74 ca-certificates curl tar unzip
+          curl -fsSLO https://security.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb
+          echo "7cf39d70a639017d1dd7c8d36daa2258063608688e449fddf40ffdd46f992a78  libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb" | sha256sum --check
+          sudo dpkg -i libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb
+          ldconfig -p | grep -E 'libssl\.so\.1\.1|libcrypto\.so\.1\.1'
 
-      - name: Upload PS4 executable
+      - name: Install OpenOrbis toolchain v0.5.4
+        run: |
+          curl -fL --retry 3 \
+            https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz \
+            -o "$RUNNER_TEMP/openorbis-toolchain.tar.gz"
+          mkdir -p "$GITHUB_WORKSPACE/OpenOrbis"
+          tar -xzf "$RUNNER_TEMP/openorbis-toolchain.tar.gz" -C "$GITHUB_WORKSPACE/OpenOrbis"
+          test -f "$OO_PS4_TOOLCHAIN/link.x"
+          test -x "$OO_PS4_TOOLCHAIN/bin/linux/create-fself"
+          test -x "$OO_PS4_TOOLCHAIN/bin/linux/create-gp4"
+          test -x "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core"
+          chmod +x "$OO_PS4_TOOLCHAIN"/bin/linux/*
+
+      - name: Verify PkgTool.Core OpenSSL dependency
+        run: |
+          ldd "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" || true
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" 2>&1 | head -n 20 || true
+
+      - name: Build executable and PS4 PKG
+        run: |
+          export PATH="/usr/lib/llvm-18/bin:$PATH"
+          make clean
+          make
+
+      - name: Upload PS4 package and executable
         uses: actions/upload-artifact@v4
         with:
-          name: IDE-v0.1-OpenOrbis
-          path: eboot.bin
+          name: IDE-v0.1-PS4-PKG
+          path: |
+            *.pkg
+            eboot.bin
+            pkg.gp4
           if-no-files-found: error
