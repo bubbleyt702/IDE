@@ -117,7 +117,8 @@ CONFIG_SITE="$WORK_DIR/orbis-config.site" \
   --with-build-python="$PYTHON_FOR_BUILD" \
   --disable-shared \
   --without-ensurepip \
-  --disable-test-modules
+  --disable-test-modules \
+  --enable-ipv6
 
 make -j2 libpython3.15.a
 test -s libpython3.15.a
