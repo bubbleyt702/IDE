@@ -90,7 +90,7 @@ export AR="llvm-ar"
 export RANLIB="llvm-ranlib"
 export CFLAGS="-O2 -fPIC -fshort-wchar -fno-builtin-wcslen -funwind-tables"
 export CXXFLAGS="$CFLAGS"
-export CPPFLAGS="-D__ORBIS__ -DPS4 -D_BSD_SOURCE -D_XOPEN_SOURCE=700 -D_POSIX_C_SOURCE=200809L -isystem $SDK/include -isystem $CLANG_RESOURCE_DIR/include"
+export CPPFLAGS="-D__ORBIS__ -DPS4 -D_BSD_SOURCE -isystem $SDK/include -isystem $CLANG_RESOURCE_DIR/include"
 export LDFLAGS="-nostdlib -fuse-ld=lld -pie -Wl,-m,elf_x86_64 -Wl,--script,$SDK/link.x -Wl,--eh-frame-hdr -L$SDK/lib"
 
 # OpenOrbis libc's getaddrinfo implementation resolves through libSceNet
@@ -120,7 +120,8 @@ CONFIG_SITE="$WORK_DIR/orbis-config.site" \
   --with-build-python="$PYTHON_FOR_BUILD" \
   --disable-shared \
   --without-ensurepip \
-  --disable-test-modules
+  --disable-test-modules \
+  --without-mimalloc
 
 make -j2 libpython3.15.a
 test -s libpython3.15.a
