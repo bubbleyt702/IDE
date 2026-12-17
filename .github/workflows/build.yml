@@ -1,6 +1,9 @@
 name: Build PS4 Homebrew
 
 on:
+  push:
+    branches:
+      - v0.1/openorbis-foundation
   pull_request:
     branches:
       - main
