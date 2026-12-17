@@ -90,6 +90,25 @@ jobs:
           test -s "IV0000-IDE000001_00-IDE0000000000000.pkg"
           ls -lh eboot.bin *.pkg
 
+      - name: Validate and inspect the generated PS4 PKG
+        run: |
+          pkg="$(find . -maxdepth 1 -type f -name '*.pkg' -print -quit)"
+          test -n "$pkg"
+          echo "=== PKG validation ==="
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_validate --verbose "$pkg"
+          echo "=== PKG entries ==="
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_listentries "$pkg" > pkg-entries.txt
+          cat pkg-entries.txt
+          echo "=== Extracted package file tree ==="
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_extract --verbose "$pkg" extracted
+          find extracted -maxdepth 5 -type f -printf '%P (%s bytes)\\n' | sort
+          test -s extracted/uroot/eboot.bin
+          test -s extracted/uroot/sce_sys/about/right.sprx
+          test -s extracted/uroot/sce_module/libc.prx
+          test -s extracted/uroot/sce_module/libSceFios2.prx
+          grep -q 'PARAM_SFO' pkg-entries.txt
+          grep -q 'ICON0_PNG' pkg-entries.txt
+
       - name: Upload PS4 package artifact
         uses: actions/upload-artifact@v4
         with:
