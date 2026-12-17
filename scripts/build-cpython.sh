@@ -5,12 +5,17 @@ PYTHON_VERSION="3.15.3"
 PYTHON_SHA256="56662f9aa410e0477977b21dcda5f81884e5e0083c915e7259d2f4ccde4fb1a8"
 WORK_DIR="${GITHUB_WORKSPACE:-$(pwd)}/build/cpython-work"
 SOURCE_DIR="$WORK_DIR/Python-$PYTHON_VERSION"
-HOST_DIR="$WORK_DIR/host"
 TARGET_DIR="$WORK_DIR/ps4"
 ARCHIVE="$WORK_DIR/Python-$PYTHON_VERSION.tar.xz"
 
 : "${OO_PS4_TOOLCHAIN:?OO_PS4_TOOLCHAIN is required}"
 mkdir -p "$WORK_DIR"
+
+# CPython cross-compilation needs a native build interpreter matching the
+# target source release. GitHub Actions installs the official host build.
+PYTHON_FOR_BUILD="${PYTHON_FOR_BUILD:-$(command -v python3)}"
+test -x "$PYTHON_FOR_BUILD"
+"$PYTHON_FOR_BUILD" -c 'import sys; assert sys.version_info[:3] == (3, 15, 3), sys.version'
 
 if [ ! -s "$ARCHIVE" ]; then
   curl -fL --retry 3 "https://www.python.org/ftp/python/$PYTHON_VERSION/Python-$PYTHON_VERSION.tar.xz" -o "$ARCHIVE"
@@ -19,19 +24,6 @@ echo "$PYTHON_SHA256  $ARCHIVE" | sha256sum --check
 
 if [ ! -f "$SOURCE_DIR/configure" ]; then
   tar -xJf "$ARCHIVE" -C "$WORK_DIR"
-fi
-
-# CPython's cross-build system requires a build-host interpreter of the
-# same Python release as the target interpreter.
-if [ ! -x "$HOST_DIR/python" ]; then
-  mkdir -p "$HOST_DIR"
-  cd "$HOST_DIR"
-  "$SOURCE_DIR/configure" --without-ensurepip --disable-shared \
-    --without-readline --without-tkinter --without-curses \
-    --without-sqlite3 --without-ssl --without-bz2 --without-lzma \
-    --without-gdbm --disable-test-modules
-  make -j2 python
-  test -x python
 fi
 
 SDK="$OO_PS4_TOOLCHAIN"
@@ -60,7 +52,7 @@ export LIBS="-lc -lkernel -lSceLibcInternal -lm"
 "$SOURCE_DIR/configure" \
   --build=x86_64-pc-linux-gnu \
   --host=x86_64-unknown-freebsd12.0 \
-  --with-build-python="$HOST_DIR/python" \
+  --with-build-python="$PYTHON_FOR_BUILD" \
   --disable-shared \
   --without-ensurepip \
   --disable-test-modules
