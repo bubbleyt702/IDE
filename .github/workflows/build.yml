@@ -23,6 +23,7 @@ jobs:
       - name: Build with the official OpenOrbis toolchain container
         run: |
           docker run --rm \
+            --user "$(id -u):$(id -g)" \
             --volume "$GITHUB_WORKSPACE:/workspace" \
             --workdir /workspace \
             openorbisofficial/toolchain:latest \
