@@ -15,7 +15,7 @@ CPYTHON_LIB := build/cpython/libpython3.15.a
 CXX := clang++
 LD := ld.lld
 
-LIBS := -lc -lkernel -lc++ -lSceLibcInternal
+LIBS := -lc -lkernel -lc++ -lSceLibcInternal -lSceNet -lSceSysmodule -lm
 CXXFLAGS := --target=x86_64-pc-freebsd12-elf -D__ORBIS__ -DPS4 -fshort-wchar -fPIC -funwind-tables -c -O2 \
             -isysroot $(TOOLCHAIN) \
             -isystem $(TOOLCHAIN)/include \
@@ -53,7 +53,7 @@ $(INTDIR)/%.o: src/%.cpp | $(INTDIR) check-toolchain
 # create-fself writes the final eboot.bin via --eboot.
 # Keep its intermediate OELF separate; never overwrite eboot.bin with it.
 eboot.bin: $(OBJECTS) $(CPYTHON_LIB) | check-toolchain
-	$(LD) $(OBJECTS) -o $(INTDIR)/IDE.elf $(LDFLAGS)
+	$(LD) $(OBJECTS) $(CPYTHON_LIB) -o $(INTDIR)/IDE.elf $(LDFLAGS)
 	$(PKGDIR)/create-fself -in=$(INTDIR)/IDE.elf -out=$(INTDIR)/IDE.oelf --eboot "eboot.bin" --paid 0x3800000000000011
 	test -s eboot.bin
 	rm -f $(INTDIR)/IDE.oelf
