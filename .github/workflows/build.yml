@@ -61,9 +61,21 @@ jobs:
           test -x "$toolchain_root/bin/linux/create-gp4"
           test -x "$toolchain_root/bin/linux/PkgTool.Core"
 
+      - name: Cross-build CPython 3.15.3 for PS4
+        run: |
+          bash scripts/build-cpython.sh
+          test -s build/cpython/libpython3.15.a
+          ls -lh build/cpython/libpython3.15.a
+
       - name: Prepare PS4 package assets
         run: |
-          mkdir -p sce_sys/about sce_module
+          mkdir -p sce_sys/about sce_module python/lib/python3.15
+          cp -a build/cpython-work/Python-3.15.3/Lib/. python/lib/python3.15/
+          find python/lib/python3.15 -type d -name test -prune -exec rm -rf {} +
+          find python/lib/python3.15 -type d -name tests -prune -exec rm -rf {} +
+          find python/lib/python3.15 -type d -name __pycache__ -prune -exec rm -rf {} +
+          find python/lib/python3.15 -type f -name '*.pyc' -delete
+          test -s python/lib/python3.15/encodings/__init__.py
           rsvg-convert -w 512 -h 512 assets/icon0.svg -o sce_sys/icon0-rgba.png
           convert sce_sys/icon0-rgba.png -background black -alpha remove -alpha off -depth 8 PNG24:sce_sys/icon0.png
           rm sce_sys/icon0-rgba.png
@@ -106,6 +118,7 @@ jobs:
           test -s extracted/uroot/sce_sys/about/right.sprx
           test -s extracted/uroot/sce_module/libc.prx
           test -s extracted/uroot/sce_module/libSceFios2.prx
+          test -s extracted/uroot/python/lib/python3.15/encodings/__init__.py
           grep -q 'PARAM_SFO' pkg-entries.txt
           grep -q 'ICON0_PNG' pkg-entries.txt
 
