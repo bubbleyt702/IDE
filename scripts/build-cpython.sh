@@ -23,7 +23,7 @@ for tool in clang clang++ ld.lld llvm-ar llvm-ranlib llvm-nm; do
 done
 
 "$PYTHON_FOR_BUILD" -c 'import sys; assert sys.version_info[:3] == (3, 15, 3), sys.version'
-echo "Build interpreter: $(" $PYTHON_FOR_BUILD" --version)"
+echo "Build interpreter: $("$PYTHON_FOR_BUILD" --version)"
 echo "Host compiler: $(clang --version | head -n 1)"
 echo "OpenOrbis sysroot: $OO_PS4_TOOLCHAIN"
 
