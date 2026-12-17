@@ -23,7 +23,7 @@ for tool in clang clang++ ld.lld llvm-ar llvm-ranlib llvm-nm; do
 done
 
 "$PYTHON_FOR_BUILD" -c 'import sys; assert sys.version_info[:3] == (3, 15, 3), sys.version'
-echo "Build interpreter: $("$PYTHON_FOR_BUILD" --version)"
+echo "Build interpreter: $(" $PYTHON_FOR_BUILD" --version)"
 echo "Host compiler: $(clang --version | head -n 1)"
 echo "OpenOrbis sysroot: $OO_PS4_TOOLCHAIN"
 
@@ -81,8 +81,6 @@ CLANG_RESOURCE_DIR="$(clang -print-resource-dir)"
 mkdir -p "$TARGET_DIR"
 cd "$TARGET_DIR"
 
-# The PS4 ABI is 64-bit FreeBSD-derived. Keep the compiler triple aligned
-# with the rest of this repository's OpenOrbis build.
 TARGET_TRIPLE="x86_64-pc-freebsd12-elf"
 HOST_TRIPLE="x86_64-unknown-freebsd12"
 
@@ -94,7 +92,11 @@ export CFLAGS="-O2 -fPIC -fshort-wchar -fno-builtin-wcslen -funwind-tables"
 export CXXFLAGS="$CFLAGS"
 export CPPFLAGS="-D__ORBIS__ -DPS4 -D_BSD_SOURCE -D_XOPEN_SOURCE=700 -D_POSIX_C_SOURCE=200809L -isystem $SDK/include -isystem $CLANG_RESOURCE_DIR/include"
 export LDFLAGS="-nostdlib -fuse-ld=lld -pie -Wl,-m,elf_x86_64 -Wl,--script,$SDK/link.x -Wl,--eh-frame-hdr -L$SDK/lib"
-export LIBS="-lc -lkernel -lSceLibcInternal -lc++ -lm"
+
+# OpenOrbis libc's getaddrinfo implementation resolves through libSceNet
+# and libSceSysmodule. They must be present during configure's link probes
+# as well as in the final CPython link.
+export LIBS="-lc -lkernel -lSceLibcInternal -lSceNet -lSceSysmodule -lc++ -lm"
 
 cat > "$WORK_DIR/orbis-config.site" <<'EOF'
 ac_cv_file__dev_ptmx=no
