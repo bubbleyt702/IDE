@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 PYTHON_VERSION="3.15.3"
 PYTHON_SHA256="56662f9aa410e0477977b21dcda5f81884e5e0083c915e7259d2f4ccde4fb1a8"
@@ -9,16 +9,28 @@ TARGET_DIR="$WORK_DIR/ps4"
 ARCHIVE="$WORK_DIR/Python-$PYTHON_VERSION.tar.xz"
 
 : "${OO_PS4_TOOLCHAIN:?OO_PS4_TOOLCHAIN is required}"
-mkdir -p "$WORK_DIR"
+: "${PYTHON_FOR_BUILD:?PYTHON_FOR_BUILD must point to the matching CPython build interpreter}"
 
-# CPython cross-compilation needs a native build interpreter matching the
-# target source release. GitHub Actions installs the official host build.
-PYTHON_FOR_BUILD="${PYTHON_FOR_BUILD:-$(command -v python3)}"
-test -x "$PYTHON_FOR_BUILD"
+mkdir -p "$WORK_DIR" "$TARGET_DIR"
+
+# OpenOrbis ships the PS4 headers, libraries and packaging tools, not a
+# compiler. Use the host LLVM tools with the PS4 sysroot.
+for tool in clang clang++ ld.lld llvm-ar llvm-ranlib llvm-nm; do
+  command -v "$tool" >/dev/null 2>&1 || {
+    echo "Missing host tool: $tool (install clang, lld and llvm)." >&2
+    exit 1
+  }
+done
+
 "$PYTHON_FOR_BUILD" -c 'import sys; assert sys.version_info[:3] == (3, 15, 3), sys.version'
+echo "Build interpreter: $("$PYTHON_FOR_BUILD" --version)"
+echo "Host compiler: $(clang --version | head -n 1)"
+echo "OpenOrbis sysroot: $OO_PS4_TOOLCHAIN"
 
 if [ ! -s "$ARCHIVE" ]; then
-  curl -fL --retry 3 "https://www.python.org/ftp/python/$PYTHON_VERSION/Python-$PYTHON_VERSION.tar.xz" -o "$ARCHIVE"
+  curl -fL --retry 3 --retry-delay 2 \
+    "https://www.python.org/ftp/python/$PYTHON_VERSION/Python-$PYTHON_VERSION.tar.xz" \
+    -o "$ARCHIVE"
 fi
 echo "$PYTHON_SHA256  $ARCHIVE" | sha256sum --check
 
@@ -26,32 +38,80 @@ if [ ! -f "$SOURCE_DIR/configure" ]; then
   tar -xJf "$ARCHIVE" -C "$WORK_DIR"
 fi
 
+# CPython 3.15 does not yet identify FreeBSD as a supported cross-build host
+# in both generated configure files. Orbis uses the FreeBSD-derived ABI.
+python3 - "$SOURCE_DIR" <<'PY'
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+
+def replace_once(path, old, new):
+    data = path.read_text()
+    if new in data:
+        return
+    if old not in data:
+        raise SystemExit(f"Expected CPython configure pattern missing: {path.name}")
+    path.write_text(data.replace(old, new, 1))
+
+replace_once(
+    root / "configure.ac",
+    "\t*-*-vxworks*)\n\t\t_host_ident=$host_cpu\n\t\t;;\n\t*-*-emscripten)",
+    "\t*-*-vxworks*)\n\t\t_host_ident=$host_cpu\n\t\t;;\n"
+    "\t*-*-freebsd*)\n\t\t_host_ident=$host_cpu\n\t\t;;\n"
+    "\t*-*-emscripten)",
+)
+replace_once(
+    root / "configure",
+    "\t*-gnu)\n\t\tac_sys_system=GNU\n\t\t;;",
+    "\t*-*-freebsd*)\n\t\tac_sys_system=FreeBSD\n\t\t;;\n"
+    "\t*-gnu)\n\t\tac_sys_system=GNU\n\t\t;;",
+)
+replace_once(
+    root / "configure",
+    "\t*-gnu)\n\t\t_host_ident=$host_cpu\n\t\t;;",
+    "\t*-*-freebsd*)\n\t\t_host_ident=$host_cpu\n\t\t;;\n"
+    "\t*-gnu)\n\t\t_host_ident=$host_cpu\n\t\t;;",
+)
+print("Applied FreeBSD/Orbis cross-configure support.")
+PY
+
 SDK="$OO_PS4_TOOLCHAIN"
-BIN="$SDK/bin/linux"
-CC="$BIN/clang"
-CXX="$BIN/clang++"
-AR="$BIN/llvm-ar"
-RANLIB="$BIN/llvm-ranlib"
-
-test -x "$CC"
-test -x "$CXX"
-test -x "$AR"
-test -x "$RANLIB"
-
+CLANG_RESOURCE_DIR="$(clang -print-resource-dir)"
 mkdir -p "$TARGET_DIR"
 cd "$TARGET_DIR"
 
-export CC="$CC --target=x86_64-pc-freebsd12-elf -isysroot $SDK"
-export CXX="$CXX --target=x86_64-pc-freebsd12-elf -isysroot $SDK"
-export AR RANLIB
-export CFLAGS="-O2 -fPIC -funwind-tables"
-export CPPFLAGS="-I$SDK/include"
-export LDFLAGS="-fuse-ld=lld -L$SDK/lib -Wl,--script=$SDK/link.x"
-export LIBS="-lc -lkernel -lSceLibcInternal -lm"
+# The PS4 ABI is 64-bit FreeBSD-derived. Keep the compiler triple aligned
+# with the rest of this repository's OpenOrbis build.
+TARGET_TRIPLE="x86_64-pc-freebsd12-elf"
+HOST_TRIPLE="x86_64-unknown-freebsd12"
 
+export CC="clang --target=$TARGET_TRIPLE -isysroot $SDK"
+export CXX="clang++ --target=$TARGET_TRIPLE -isysroot $SDK"
+export AR="llvm-ar"
+export RANLIB="llvm-ranlib"
+export CFLAGS="-O2 -fPIC -fshort-wchar -fno-builtin-wcslen -funwind-tables"
+export CXXFLAGS="$CFLAGS"
+export CPPFLAGS="-D__ORBIS__ -DPS4 -D_BSD_SOURCE -D_XOPEN_SOURCE=700 -D_POSIX_C_SOURCE=200809L -isystem $SDK/include -isystem $CLANG_RESOURCE_DIR/include"
+export LDFLAGS="-nostdlib -fuse-ld=lld -pie -Wl,-m,elf_x86_64 -Wl,--script,$SDK/link.x -Wl,--eh-frame-hdr -L$SDK/lib"
+export LIBS="-lc -lkernel -lSceLibcInternal -lc++ -lm"
+
+cat > "$WORK_DIR/orbis-config.site" <<'EOF'
+ac_cv_file__dev_ptmx=no
+ac_cv_file__dev_ptc=no
+ac_cv_func_pthread_getname_np=no
+ac_cv_func_pthread_get_name_np=no
+ac_cv_func_pthread_setname_np=no
+ac_cv_func_pthread_set_name_np=yes
+ac_cv_func_pthread_getthreadid_np=no
+ac_cv_func_chflags=no
+ac_cv_func_memfd_create=no
+EOF
+
+CONFIG_SITE="$WORK_DIR/orbis-config.site" \
 "$SOURCE_DIR/configure" \
   --build=x86_64-pc-linux-gnu \
-  --host=x86_64-unknown-freebsd12.0 \
+  --host="$HOST_TRIPLE" \
   --with-build-python="$PYTHON_FOR_BUILD" \
   --disable-shared \
   --without-ensurepip \
@@ -64,4 +124,4 @@ mkdir -p "$GITHUB_WORKSPACE/build/cpython/include"
 cp -a "$SOURCE_DIR/Include/." "$GITHUB_WORKSPACE/build/cpython/include/"
 cp pyconfig.h "$GITHUB_WORKSPACE/build/cpython/include/"
 cp libpython3.15.a "$GITHUB_WORKSPACE/build/cpython/"
-echo "CPython $PYTHON_VERSION static library built for the OpenOrbis target."
+echo "CPython $PYTHON_VERSION static library created for the OpenOrbis target."
