@@ -73,6 +73,18 @@ replace_once(
     "\t*-*-freebsd*)\n\t\t_host_ident=$host_cpu\n\t\t;;\n"
     "\t*-gnu)\n\t\t_host_ident=$host_cpu\n\t\t;;",
 )
+replace_once(
+    root / "Include/pythread.h",
+    "|| defined(__FreeBSD__) || defined(__FreeBSD_kernel__) \\\\",
+    "|| (defined(__FreeBSD__) && !defined(__ORBIS__)) \\\\n"
+    "     || defined(__FreeBSD_kernel__) \\\\",
+)
+replace_once(
+    root / "Python/thread_pthread.h",
+    "#elif defined(__FreeBSD__)\\n#   include <pthread_np.h>      /* pthread_getthreadid_np() */",
+    "#elif defined(__FreeBSD__) && !defined(__ORBIS__)\\n"
+    "#   include <pthread_np.h>      /* pthread_getthreadid_np() */",
+)
 print("Applied FreeBSD/Orbis cross-configure support.")
 PY
 
