@@ -1,0 +1,8 @@
+/build/
+/eboot.bin
+/*.o
+/*.elf
+/*.oelf
+/*.pkg
+/pkg.gp4
+/sce_sys/param.sfo
