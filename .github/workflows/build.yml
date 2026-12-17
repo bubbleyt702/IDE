@@ -20,11 +20,13 @@ jobs:
       - name: Checkout IDE
         uses: actions/checkout@v4
 
-      - name: Build with OpenOrbis PS4 Toolchain
-        uses: OpenOrbis/toolchain-action@main
-        with:
-          version: v0.5.4
-          command: make clean && make
+      - name: Build with the official OpenOrbis toolchain container
+        run: |
+          docker run --rm \
+            --volume "$GITHUB_WORKSPACE:/workspace" \
+            --workdir /workspace \
+            openorbisofficial/toolchain:latest \
+            bash -lc 'make clean && make'
 
       - name: Upload PS4 executable
         uses: actions/upload-artifact@v4
