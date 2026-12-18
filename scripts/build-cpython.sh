@@ -85,6 +85,21 @@ replace_once(
 # but the OpenOrbis SDK does not expose sys/sysctl.h or sysctl(2).
 posix = root / "Modules/posixmodule.c"
 posix_data = posix.read_text()
+# OpenOrbis ships a broken stropts.h declaration of ioctl() that conflicts
+# with sys/ioctl.h. CPython does not need this optional header on Orbis.
+dirent_old = "            d_ino = direntp->d_ino;"
+dirent_new = """#ifdef __ORBIS__
+            /* OpenOrbis exposes d_fileno; its compatibility macro maps
+               d_fileno to the absent d_ino member. */
+#undef d_fileno
+            d_ino = direntp->d_fileno;
+#else
+            d_ino = direntp->d_ino;
+#endif"""
+if dirent_new not in posix_data:
+    if dirent_old not in posix_data:
+        raise SystemExit("Could not locate CPython scandir inode access")
+    posix_data = posix_data.replace(dirent_old, dirent_new, 1)
 include_old = "#if defined(__DragonFly__) || \\\n    defined(__OpenBSD__)   || \\\n    defined(__FreeBSD__)   || \\\n    defined(__NetBSD__)    || \\\n    defined(__APPLE__)"
 include_new = "#if defined(__DragonFly__) || \\\n    defined(__OpenBSD__)   || \\\n    (defined(__FreeBSD__) && !defined(__ORBIS__)) || \\\n    defined(__NetBSD__)    || \\\n    defined(__APPLE__)"
 cpu_old = "      defined(__FreeBSD__)   || \\\n      defined(__NetBSD__)    || \\\n      defined(__APPLE__)"
@@ -133,6 +148,7 @@ export LIBS="-lc -lkernel -lSceLibcInternal -lSceNet -lSceSysmodule -lc++ -lm"
 cat > "$WORK_DIR/orbis-config.site" <<'EOF'
 ac_cv_file__dev_ptmx=no
 ac_cv_file__dev_ptc=no
+ac_cv_header_stropts_h=no
 ac_cv_func_pthread_getname_np=no
 ac_cv_func_pthread_get_name_np=no
 ac_cv_func_pthread_setname_np=no
