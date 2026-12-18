@@ -239,6 +239,7 @@ class IDEApp {
             ev.key.keysym.scancode = scan;
             ev.key.keysym.sym = SDL_GetKeyFromScancode(scan);
             ev.key.keysym.mod = Modifiers(key.modifiers);
+            SDL_SetModState(ev.key.keysym.mod);
             SDL_PushEvent(&ev);
 
             if (key.down) {
