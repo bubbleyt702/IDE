@@ -28,7 +28,7 @@ SOURCES := $(wildcard src/*.cpp)
 OBJECTS := $(patsubst src/%.cpp,$(INTDIR)/%.o,$(SOURCES))
 MODULES := sce_module/libc.prx sce_module/libSceFios2.prx
 PACKAGE_FILES := eboot.bin sce_sys/param.sfo sce_sys/icon0.png \
-                 sce_sys/about/right.sprx $(MODULES)
+                 sce_sys/about/right.sprx $(MODULES) python
 
 .PHONY: all clean check-toolchain
 
