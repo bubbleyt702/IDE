@@ -77,8 +77,7 @@ sce_sys/param.sfo: Makefile | check-toolchain
 	$(PKGDIR)/PkgTool.Core sfo_setentry $@ VERSION --type Utf8 --maxsize 8 --value '$(VERSION)'
 
 pkg.gp4: $(PACKAGE_FILES) $(PYTHON_FILES) scripts/create-gp4.py | check-toolchain
-	python3 scripts/create-gp4.py --output $@ --content-id=$(CONTENT_ID) \\
-		--files $(PACKAGE_FILES) --include-dir python
+	python3 scripts/create-gp4.py --output $@ --content-id=$(CONTENT_ID) --files $(PACKAGE_FILES) --include-dir python
 	test -s $@
 
 $(PKG): pkg.gp4
