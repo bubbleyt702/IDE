@@ -2,10 +2,12 @@
 #include <orbis/Sysmodule.h>
 
 bool UsbKeyboard::Init() {
-    if (sceSysmoduleIsLoaded(ORBIS_SYSMODULE_KEYBOARD) != 0) {
+    static bool keyboard_module_loaded = false;
+    if (!keyboard_module_loaded) {
         if (sceSysmoduleLoadModule(ORBIS_SYSMODULE_KEYBOARD) < 0) return false;
+        keyboard_module_loaded = true;
     }
-    if (sceKeyboardInit() < 0) return false;
+    if (sceKeyboardInit() != 0) return false;
     OrbisUserServiceInitializeParams params{};
     params.priority = ORBIS_KERNEL_PRIO_FIFO_LOWEST;
     sceUserServiceInitialize(&params);
