@@ -95,7 +95,9 @@ jobs:
 
       - name: Prepare PS4 package assets
         run: |
-          mkdir -p sce_sys/about sce_module python/lib/python3.15
+          mkdir -p sce_sys/about sce_module python/lib/python3.15 assets/fonts
+          curl -fL --retry 3 --retry-delay 2 https://raw.githubusercontent.com/OpenOrbis/OpenOrbis-PS4-Toolchain/master/samples/keyboard/assets/fonts/font.ttf -o assets/fonts/font.ttf
+          test -s assets/fonts/font.ttf
           cp -a build/cpython-work/Python-3.15.3/Lib/. python/lib/python3.15/
           find python/lib/python3.15 -type d -name test -prune -exec rm -rf {} +
           find python/lib/python3.15 -type d -name tests -prune -exec rm -rf {} +
@@ -145,6 +147,7 @@ jobs:
           test -s extracted/uroot/sce_module/libc.prx
           test -s extracted/uroot/sce_module/libSceFios2.prx
           test -s extracted/uroot/python/lib/python3.15/encodings/__init__.py
+          test -s extracted/uroot/assets/fonts/font.ttf
           grep -q 'PARAM_SFO' pkg-entries.txt
           grep -q 'ICON0_PNG' pkg-entries.txt
 
