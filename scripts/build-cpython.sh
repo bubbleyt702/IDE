@@ -81,46 +81,23 @@ replace_once(
      || defined(__FreeBSD_kernel__) \
 """,
 )
-replace_once(
-    root / "Modules/posixmodule.c",
-    """#if defined(__DragonFly__) || \
-    defined(__OpenBSD__)   || \
-    defined(__FreeBSD__)   || \
-    defined(__NetBSD__)    || \
-    defined(__APPLE__)
-#  include <sys/sysctl.h>
-#endif""",
-    """#if defined(__DragonFly__) || \
-    defined(__OpenBSD__)   || \
-    (defined(__FreeBSD__) && !defined(__ORBIS__)) || \
-    defined(__NetBSD__)    || \
-    defined(__APPLE__)
-#  include <sys/sysctl.h>
-#endif""",
-)
-replace_once(
-    root / "Modules/posixmodule.c",
-    """      defined(__FreeBSD__)   || \
-      defined(__NetBSD__)    || \
-      defined(__APPLE__)
-    ncpu = 0;
-    size_t len = sizeof(ncpu);
-    int mib[2] = {CTL_HW, HW_NCPU};
-    if (sysctl(mib, 2, &ncpu, &len, NULL, 0) != 0) {
-        ncpu = 0;
-    }
-#endif""",
-    """      (defined(__FreeBSD__) && !defined(__ORBIS__)) || \
-      defined(__NetBSD__)    || \
-      defined(__APPLE__)
-    ncpu = 0;
-    size_t len = sizeof(ncpu);
-    int mib[2] = {CTL_HW, HW_NCPU};
-    if (sysctl(mib, 2, &ncpu, &len, NULL, 0) != 0) {
-        ncpu = 0;
-    }
-#endif""",
-)
+# CPython 3.15.3 uses sysctl only on BSD platforms. Orbis is FreeBSD-derived,
+# but the OpenOrbis SDK does not expose sys/sysctl.h or sysctl(2).
+posix = root / "Modules/posixmodule.c"
+posix_data = posix.read_text()
+include_old = "#if defined(__DragonFly__) || \\\n    defined(__OpenBSD__)   || \\\n    defined(__FreeBSD__)   || \\\n    defined(__NetBSD__)    || \\\n    defined(__APPLE__)"
+include_new = "#if defined(__DragonFly__) || \\\n    defined(__OpenBSD__)   || \\\n    (defined(__FreeBSD__) && !defined(__ORBIS__)) || \\\n    defined(__NetBSD__)    || \\\n    defined(__APPLE__)"
+cpu_old = "      defined(__FreeBSD__)   || \\\n      defined(__NetBSD__)    || \\\n      defined(__APPLE__)"
+cpu_new = "      (defined(__FreeBSD__) && !defined(__ORBIS__)) || \\\n      defined(__NetBSD__)    || \\\n      defined(__APPLE__)"
+if include_new not in posix_data:
+    if include_old not in posix_data:
+        raise SystemExit("Could not locate CPython 3.15.3 sysctl include condition")
+    posix_data = posix_data.replace(include_old, include_new, 1)
+if cpu_new not in posix_data:
+    if cpu_old not in posix_data:
+        raise SystemExit("Could not locate CPython 3.15.3 CPU-count sysctl condition")
+    posix_data = posix_data.replace(cpu_old, cpu_new, 1)
+posix.write_text(posix_data)
 replace_once(
     root / "Python/thread_pthread.h",
     """#elif defined(__FreeBSD__)
