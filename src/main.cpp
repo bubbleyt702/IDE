@@ -26,6 +26,17 @@ static constexpr int STATUS_H = 34;
 static constexpr int EDITOR_TOP = HEADER_H + TAB_H;
 static constexpr int OUTPUT_TOP = SCREEN_H - STATUS_H - OUTPUT_H;
 
+static void StartupLog(const char* message) {
+    FILE* file = std::fopen("/data/IDE/startup.log", "ab");
+    if (!file) file = std::fopen("/data/startup.log", "ab");
+    if (file) {
+        std::fprintf(file, "%s\n", message ? message : "(null)");
+        std::fflush(file);
+        std::fclose(file);
+    }
+    std::printf("[IDE startup] %s\n", message ? message : "(null)");
+}
+
 struct Color { Uint8 r, g, b, a; };
 static const Color BG{22, 25, 32, 255};
 static const Color PANEL{29, 33, 42, 255};
@@ -461,9 +472,13 @@ class IDEApp {
 
 public:
     bool Init() {
-        mkdir("/data/IDE", 0777);
-        mkdir("/data/IDE/projects", 0777);
+        StartupLog("INIT: entered IDEApp::Init");
+        int dirResult = mkdir("/data/IDE", 0777);
+        StartupLog(dirResult == 0 ? "DIR: /data/IDE created" : "DIR: /data/IDE already exists or mkdir failed");
+        int projectDirResult = mkdir("/data/IDE/projects", 0777);
+        StartupLog(projectDirResult == 0 ? "DIR: projects created" : "DIR: projects already exists or mkdir failed");
 
+        StartupLog("USER: initializing user service");
         OrbisUserServiceInitializeParams params{};
         params.priority = ORBIS_KERNEL_PRIO_FIFO_LOWEST;
         sceUserServiceInitialize(&params);
@@ -477,42 +492,58 @@ public:
             }
         }
 
+        StartupLog("SDL: calling SDL_Init");
         if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
             status_ = std::string("SDL init failed: ") + SDL_GetError();
+            StartupLog(status_.c_str());
             return false;
         }
+        StartupLog("SDL: SDL_Init succeeded");
         SDL_ShowCursor(SDL_ENABLE);
+        StartupLog("WINDOW: creating 1920x1080 window");
         window_ = SDL_CreateWindow("IDE - PlayStation 4", SDL_WINDOWPOS_UNDEFINED,
                                    SDL_WINDOWPOS_UNDEFINED, SCREEN_W, SCREEN_H, 0);
         if (!window_) {
             status_ = std::string("SDL window failed: ") + SDL_GetError();
+            StartupLog(status_.c_str());
             return false;
         }
+        StartupLog("WINDOW: created; getting window surface");
         windowSurface_ = SDL_GetWindowSurface(window_);
         if (!windowSurface_) {
             status_ = std::string("SDL surface failed: ") + SDL_GetError();
+            StartupLog(status_.c_str());
             return false;
         }
+        StartupLog("RENDERER: creating software renderer");
         renderer_ = SDL_CreateSoftwareRenderer(windowSurface_);
         if (!renderer_) {
             status_ = std::string("SDL renderer failed: ") + SDL_GetError();
+            StartupLog(status_.c_str());
             return false;
         }
         SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+        StartupLog("RENDERER: software renderer ready");
 
+        StartupLog("FREETYPE: loading Orbis FreeType module");
         int ftModule = sceSysmoduleLoadModule(ORBIS_SYSMODULE_FREETYPE_OL);
         if (ftModule < 0) {
             status_ = "FreeType module failed to load";
+            StartupLog(status_.c_str());
             return false;
         }
+        StartupLog("FREETYPE: module loaded; initializing bundled font");
         if (!font_.Init(renderer_, "/app0/assets/fonts/font.ttf", 22)) {
             status_ = "Font initialization failed";
+            StartupLog(status_.c_str());
             return false;
         }
+        StartupLog("FONT: initialized successfully");
 
         std::string existing = ReadText(filePath_);
         if (!existing.empty()) lines_ = SplitLines(existing);
 
+        StartupLog("PYTHON: configuring CPython 3.15.3");
         PyConfig config;
         PyConfig_InitPythonConfig(&config);
         config.parse_argv = 0;
@@ -529,15 +560,18 @@ public:
             pyStatus = Py_InitializeFromConfig(&config);
 
         if (!PyStatus_Exception(pyStatus)) {
+            StartupLog("PYTHON: initialized successfully");
             pythonReady_ = true;
             PyRun_SimpleString("import sys; sys.dont_write_bytecode=True");
             status_ = keyboardOpen_ ? "SDL2 ready | CPython 3.15.3 ready" : "SDL2 ready | USB keyboard pending";
             output_ = {"SDL2 workspace initialized.", "CPython 3.15.3 initialized.", "Ctrl+S saves. F5 runs main.py."};
         } else {
             status_ = pyStatus.err_msg ? pyStatus.err_msg : "CPython initialization failed";
+            StartupLog(status_.c_str());
             output_ = {status_};
         }
         PyConfig_Clear(&config);
+        StartupLog("INIT: completed; entering application loop");
         return true;
     }
     void Loop() {
@@ -561,13 +595,21 @@ public:
 int main(int argc, char** argv) {
     (void)argc; (void)argv;
     setvbuf(stdout, nullptr, _IONBF, 0);
+    mkdir("/data/IDE", 0777);
+    FILE* initialLog = std::fopen("/data/IDE/startup.log", "wb");
+    if (!initialLog) initialLog = std::fopen("/data/startup.log", "wb");
+    if (initialLog) {
+        std::fputs("IDE startup diagnostic log\n", initialLog);
+        std::fflush(initialLog);
+        std::fclose(initialLog);
+    }
+    StartupLog("MAIN: application entry point reached");
     IDEApp app;
     if (!app.Init()) {
-        std::ofstream log("/data/IDE/startup.log", std::ios::binary | std::ios::trunc);
-        if (log) log << "IDE startup failed: " << SDL_GetError() << "\n";
-        std::printf("IDE startup failed: %s\n", SDL_GetError());
+        StartupLog("MAIN: Init returned false; application will exit");
         return 1;
     }
     app.Loop();
+    StartupLog("MAIN: application loop exited normally");
     return 0;
 }
