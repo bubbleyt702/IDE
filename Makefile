@@ -27,8 +27,11 @@ LDFLAGS := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr \
 SOURCES := $(wildcard src/*.cpp)
 OBJECTS := $(patsubst src/%.cpp,$(INTDIR)/%.o,$(SOURCES))
 MODULES := sce_module/libc.prx sce_module/libSceFios2.prx
+# GP4's --files option accepts individual files, not directory paths.
+# Enumerate CPython's staged standard-library files so every file is added.
+PYTHON_FILES := $(shell find python -type f -print 2>/dev/null | sort)
 PACKAGE_FILES := eboot.bin sce_sys/param.sfo sce_sys/icon0.png \
-                 sce_sys/about/right.sprx $(MODULES) python
+                 sce_sys/about/right.sprx $(MODULES) $(PYTHON_FILES)
 
 .PHONY: all clean check-toolchain
 
