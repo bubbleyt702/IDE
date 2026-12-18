@@ -117,7 +117,7 @@ class IDEApp {
         int rc = PyRun_SimpleString(runner);
         std::string result = readText("/data/IDE/output.txt");
         output_ = splitLines(result.empty() ? (rc == 0 ? "Program finished with no output." : "Python execution failed.") : result);
-        status_ = rc == 0 ? "Run completed" : "Run finished with Python errors";
+        status_ = (rc != 0 || result.find("Traceback") != std::string::npos) ? "Run finished with Python errors" : "Run completed";
         focus_ = 2;
     }
     void insertChar(char ch) {
@@ -237,7 +237,7 @@ class IDEApp {
             txt(scene_, font_, std::to_string(lineNo + 1), 290, y, MUTED);
             txt(scene_, font_, lines_[lineNo], 345, y, TEXT);
             if (lineNo == cursorLine_) {
-                int caretX = 345 + cursorCol_ * 13;
+                int caretX = std::min(W - 2, std::max(0, 345 + cursorCol_ * 13));
                 rect(scene_, caretX, y - 18, 2, 23, ACCENT);
             }
         }
