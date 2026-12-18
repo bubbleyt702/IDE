@@ -37,7 +37,9 @@ def main() -> None:
 
     directories: set[pathlib.PurePosixPath] = set()
     for file_path in files:
-        for parent in file_path.parents:\n            if parent != pathlib.PurePosixPath("."):\n                directories.add(parent)
+        for parent in file_path.parents:
+            if parent != pathlib.PurePosixPath("."):
+                directories.add(parent)
 
     tree: dict[str, dict] = {}
     for directory in sorted(directories, key=lambda p: (len(p.parts), p.as_posix())):
