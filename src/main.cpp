@@ -238,8 +238,9 @@ class IDEApp {
             ev.key.windowID = window_ ? SDL_GetWindowID(window_) : 0;
             ev.key.keysym.scancode = scan;
             ev.key.keysym.sym = SDL_GetKeyFromScancode(scan);
-            ev.key.keysym.mod = Modifiers(key.modifiers);
-            SDL_SetModState(ev.key.keysym.mod);
+            SDL_Keymod keyMods = Modifiers(key.modifiers);
+            ev.key.keysym.mod = static_cast<Uint16>(keyMods);
+            SDL_SetModState(keyMods);
             SDL_PushEvent(&ev);
 
             if (key.down) {
@@ -562,8 +563,10 @@ int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     IDEApp app;
     if (!app.Init()) {
+        std::ofstream log("/data/IDE/startup.log", std::ios::binary | std::ios::trunc);
+        if (log) log << "IDE startup failed: " << SDL_GetError() << "\n";
         std::printf("IDE startup failed: %s\n", SDL_GetError());
-        for (;;) SDL_Delay(1000);
+        return 1;
     }
     app.Loop();
     return 0;
