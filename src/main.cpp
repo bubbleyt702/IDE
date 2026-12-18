@@ -1,4 +1,3 @@
-#define GRAPHICS_USES_FONT
 #include <Python.h>
 #include <orbis/libkernel.h>
 #include <orbis/UserService.h>
@@ -13,6 +12,8 @@
 #include <string>
 #include <vector>
 #include <sys/stat.h>
+
+std::stringstream debugLogStream;
 
 static constexpr int W = 1920, H = 1080;
 static constexpr int KEY_LEFT = 80, KEY_RIGHT = 79, KEY_UP = 82, KEY_DOWN = 81;
