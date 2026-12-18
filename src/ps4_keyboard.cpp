@@ -142,6 +142,6 @@ char ps4KeyboardUsageToCharacter(std::uint16_t usage,
             return static_cast<char>(translated.keycode);
     }
     bool shift = (modifiers & (ORBIS_KEYBOARD_MOD_LEFT_SHIFT | ORBIS_KEYBOARD_MOD_RIGHT_SHIFT)) != 0;
-    bool caps = (locks & ORBIS_KEYBOARD_LOCK_CAPS) != 0;
+    bool caps = (locks & ORBIS_KEYBOARD_CAPS_LOCK) != 0;
     return asciiFallback(usage, shift, caps);
 }
