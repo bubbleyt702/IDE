@@ -211,7 +211,7 @@ class IDEApp {
 
         txt(scene_, font_, "EXPLORER", 22, 91, MUTED);
         txt(scene_, font_, "OPEN EDITORS", 22, 137, MUTED);
-        rect(scene_, 12, 151, 246, 38, focus_ == 1 ? PANEL2 : PANEL, focus_ == 1 ? ACCENT : PANEL);
+        rect(scene_, 12, 151, 246, 38, focus_ == 1 ? PANEL2 : PANEL);
         txt(scene_, font_, dirty_ ? "  main.py  *" : "  main.py", 26, 177, focus_ == 1 ? WHITE : TEXT);
         txt(scene_, font_, "IDE PROJECT", 22, 225, MUTED);
         txt(scene_, font_, "  > main.py", 26, 265, GREEN);
