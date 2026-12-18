@@ -27,11 +27,11 @@ LDFLAGS := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr \
 SOURCES := $(wildcard src/*.cpp)
 OBJECTS := $(patsubst src/%.cpp,$(INTDIR)/%.o,$(SOURCES))
 MODULES := sce_module/libc.prx sce_module/libSceFios2.prx
-# GP4's --files option accepts individual files, not directory paths.
-# Enumerate CPython's staged standard-library files so every file is added.
+# Keep Python files as dependencies, but let the manifest generator build
+# their directory tree explicitly instead of passing thousands of paths to GP4.
 PYTHON_FILES := $(shell find python -type f -print 2>/dev/null | sort)
 PACKAGE_FILES := eboot.bin sce_sys/param.sfo sce_sys/icon0.png \
-                 sce_sys/about/right.sprx $(MODULES) $(PYTHON_FILES)
+                 sce_sys/about/right.sprx $(MODULES)
 
 .PHONY: all clean check-toolchain
 
@@ -76,8 +76,9 @@ sce_sys/param.sfo: Makefile | check-toolchain
 	$(PKGDIR)/PkgTool.Core sfo_setentry $@ TITLE_ID --type Utf8 --maxsize 12 --value '$(TITLE_ID)'
 	$(PKGDIR)/PkgTool.Core sfo_setentry $@ VERSION --type Utf8 --maxsize 8 --value '$(VERSION)'
 
-pkg.gp4: $(PACKAGE_FILES) | check-toolchain
-	$(PKGDIR)/create-gp4 -out $@ --content-id=$(CONTENT_ID) --files "$^"
+pkg.gp4: $(PACKAGE_FILES) $(PYTHON_FILES) scripts/create-gp4.py | check-toolchain
+	python3 scripts/create-gp4.py --output $@ --content-id=$(CONTENT_ID) \\
+		--files $(PACKAGE_FILES) --include-dir python
 	test -s $@
 
 $(PKG): pkg.gp4
