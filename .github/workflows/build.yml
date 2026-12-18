@@ -108,7 +108,7 @@ jobs:
           make clean
           make
           test -s eboot.bin
-          test -s "IV0000-IDE000001_00-IDE0000000000000.pkg"
+          test -s "IV0000-ORBI00001_00-IDE0000000000000.pkg"
           ls -lh eboot.bin *.pkg
 
       - name: Validate and inspect the generated PS4 PKG
@@ -135,6 +135,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: IDE-v0.1-PS4-PKG
-          path: IV0000-IDE000001_00-IDE0000000000000.pkg
+          path: IV0000-ORBI00001_00-IDE0000000000000.pkg
           if-no-files-found: error
           retention-days: 30
