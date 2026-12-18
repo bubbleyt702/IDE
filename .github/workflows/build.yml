@@ -65,6 +65,9 @@ jobs:
           test -x "$toolchain_root/bin/linux/create-fself"
           test -x "$toolchain_root/bin/linux/create-gp4"
           test -x "$toolchain_root/bin/linux/PkgTool.Core"
+          test -s "$toolchain_root/lib/libSDL2.a"
+          test -s "$toolchain_root/include/SDL2/SDL.h"
+          echo "OpenOrbis SDL2 library and headers found"
 
       - name: Cache CPython 3.15.3 cross-build
         id: cpython-cache
