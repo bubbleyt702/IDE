@@ -82,6 +82,28 @@ replace_once(
 """,
 )
 replace_once(
+    root / "Modules/posixmodule.c",
+    """#if defined(__DragonFly__) || \
+    defined(__OpenBSD__)   || \
+    defined(__FreeBSD__)   || \
+    defined(__NetBSD__)    || \
+    defined(__APPLE__)""",
+    """#if defined(__DragonFly__) || \
+    defined(__OpenBSD__)   || \
+    (defined(__FreeBSD__) && !defined(__ORBIS__)) || \
+    defined(__NetBSD__)    || \
+    defined(__APPLE__)""",
+)
+replace_once(
+    root / "Modules/posixmodule.c",
+    """      defined(__FreeBSD__)   || \
+      defined(__NetBSD__)    || \
+      defined(__APPLE__)""",
+    """      (defined(__FreeBSD__) && !defined(__ORBIS__)) || \
+      defined(__NetBSD__)    || \
+      defined(__APPLE__)""",
+)
+replace_once(
     root / "Python/thread_pthread.h",
     """#elif defined(__FreeBSD__)
 #   include <pthread_np.h>      /* pthread_getthreadid_np() */""",
