@@ -20,8 +20,9 @@ The project is designed around a familiar editor workflow: a project and file ex
 ## Project principles
 
 - Native PS4 homebrew built with the OpenOrbis toolchain.
-- A VS Code-inspired interface designed for controller and keyboard input.
-- Local project and source-file management.
+- A VS Code-inspired native workspace operated with a physical USB keyboard (no controller navigation).
+- A first-stage Python editor with cursor movement, text insertion, deletion, save, and run commands.
+- A project sidebar and integrated Python output panel.
 - Full CPython runtime as the Python target.
 - Clear error reporting and an integrated program output view.
 - Small, testable milestones instead of unnecessary feature releases.
@@ -45,7 +46,7 @@ A compatible jailbroken PS4 and the required homebrew environment are needed to 
 
 This project is under active development. Features may be incomplete, experimental, or not yet implemented. A successful compiler build does not by itself prove that an application works on a PS4.
 
-The first milestone focuses on establishing a reliable native application foundation and validating the Python runtime path.
+The current v0.1 work adds a native framebuffer UI, FreeType text rendering, USB keyboard input, a persistent main.py editor buffer, Ctrl+S saving, and F5 / Ctrl+R Python execution. The project sidebar is currently a starter view; full multi-file browsing, mouse support, syntax highlighting, and a command-entry terminal are not implemented yet.
 
 ## Contributing
 
