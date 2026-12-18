@@ -19,7 +19,8 @@ LIBS := -lc -lkernel -lc++ -lSceLibcInternal -lSceNet -lSceSysmodule -lm
 CXXFLAGS := --target=x86_64-pc-freebsd12-elf -D__ORBIS__ -DPS4 -fshort-wchar -fPIC -funwind-tables -c -O2 \
             -isysroot $(TOOLCHAIN) \
             -isystem $(TOOLCHAIN)/include \
-            -isystem $(TOOLCHAIN)/include/c++/v1
+            -isystem $(TOOLCHAIN)/include/c++/v1 \
+            -I$(CURDIR)/build/cpython/include
 LDFLAGS := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr \
            -L$(TOOLCHAIN)/lib $(LIBS) $(TOOLCHAIN)/lib/crt1.o
 
