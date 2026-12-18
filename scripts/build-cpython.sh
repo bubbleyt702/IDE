@@ -87,21 +87,39 @@ replace_once(
     defined(__OpenBSD__)   || \
     defined(__FreeBSD__)   || \
     defined(__NetBSD__)    || \
-    defined(__APPLE__)""",
+    defined(__APPLE__)
+#  include <sys/sysctl.h>
+#endif""",
     """#if defined(__DragonFly__) || \
     defined(__OpenBSD__)   || \
     (defined(__FreeBSD__) && !defined(__ORBIS__)) || \
     defined(__NetBSD__)    || \
-    defined(__APPLE__)""",
+    defined(__APPLE__)
+#  include <sys/sysctl.h>
+#endif""",
 )
 replace_once(
     root / "Modules/posixmodule.c",
     """      defined(__FreeBSD__)   || \
       defined(__NetBSD__)    || \
-      defined(__APPLE__)""",
+      defined(__APPLE__)
+    ncpu = 0;
+    size_t len = sizeof(ncpu);
+    int mib[2] = {CTL_HW, HW_NCPU};
+    if (sysctl(mib, 2, &ncpu, &len, NULL, 0) != 0) {
+        ncpu = 0;
+    }
+#endif""",
     """      (defined(__FreeBSD__) && !defined(__ORBIS__)) || \
       defined(__NetBSD__)    || \
-      defined(__APPLE__)""",
+      defined(__APPLE__)
+    ncpu = 0;
+    size_t len = sizeof(ncpu);
+    int mib[2] = {CTL_HW, HW_NCPU};
+    if (sysctl(mib, 2, &ncpu, &len, NULL, 0) != 0) {
+        ncpu = 0;
+    }
+#endif""",
 )
 replace_once(
     root / "Python/thread_pthread.h",
