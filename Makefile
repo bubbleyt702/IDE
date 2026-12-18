@@ -1,6 +1,4 @@
-# IDE - native PlayStation 4 application
-# Packaging flow follows the working PS4-Calculator OpenOrbis build.
-
+# IDE - native PlayStation 4 application using SDL2
 TITLE := IDE
 VERSION ?= 01.00
 TITLE_ID := ORBI00001
@@ -15,20 +13,19 @@ CPYTHON_LIB := build/cpython/libpython3.15.a
 CXX := clang++
 LD := ld.lld
 
-LIBS := -lc -lkernel -lc++ -lSceLibcInternal -lSceNet -lSceSysmodule -lSceVideoOut -lSceKeyboard -lSceUserService -lSceFreeType -lm
+# SDL2 follows the official OpenOrbis SDL2 sample link set.
+LIBS := -lc -lkernel -lc++ -lSceUserService -lSceVideoOut -lSceAudioOut -lScePad -lSceSysmodule -lSceKeyboard -lSceFreeType -lSDL2 -lSceLibcInternal -lSceNet -lm
 CXXFLAGS := --target=x86_64-pc-freebsd12-elf -D__ORBIS__ -DPS4 -fshort-wchar -fPIC -funwind-tables -c -O2 \
             -isysroot $(TOOLCHAIN) \
             -isystem $(TOOLCHAIN)/include \
             -isystem $(TOOLCHAIN)/include/c++/v1 \
-            -I$(CURDIR)/build/cpython/include -I$(TOOLCHAIN)/samples/_common -DGRAPHICS_USES_FONT
+            -I$(CURDIR)/build/cpython/include
 LDFLAGS := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr \
            -L$(TOOLCHAIN)/lib $(LIBS) $(TOOLCHAIN)/lib/crt1.o
 
 SOURCES := $(wildcard src/*.cpp)
-OBJECTS := $(patsubst src/%.cpp,$(INTDIR)/%.o,$(SOURCES)) $(INTDIR)/graphics.o
+OBJECTS := $(patsubst src/%.cpp,$(INTDIR)/%.o,$(SOURCES))
 MODULES := sce_module/libc.prx sce_module/libSceFios2.prx
-# Keep Python files as dependencies, but let the manifest generator build
-# their directory tree explicitly instead of passing thousands of paths to GP4.
 PYTHON_FILES := $(shell find python -type f -print 2>/dev/null | sort)
 PACKAGE_FILES := eboot.bin sce_sys/param.sfo sce_sys/icon0.png assets/fonts/font.ttf \
                  sce_sys/about/right.sprx $(MODULES)
@@ -41,6 +38,8 @@ check-toolchain:
 	@test -n "$(TOOLCHAIN)" || (echo "OO_PS4_TOOLCHAIN is not set."; exit 1)
 	@test -f "$(TOOLCHAIN)/link.x" || (echo "OpenOrbis link.x was not found."; exit 1)
 	@test -f "$(TOOLCHAIN)/lib/crt1.o" || (echo "OpenOrbis crt1.o was not found."; exit 1)
+	@test -s "$(TOOLCHAIN)/lib/libSDL2.a" || (echo "OpenOrbis SDL2 static library was not found."; exit 1)
+	@test -s "$(TOOLCHAIN)/include/SDL2/SDL.h" || (echo "OpenOrbis SDL2 headers were not found."; exit 1)
 	@test -s "$(CPYTHON_LIB)" || (echo "CPython 3.15.3 static library was not built."; exit 1)
 	@test -x "$(PKGDIR)/create-fself" || (echo "create-fself was not found."; exit 1)
 	@test -x "$(PKGDIR)/create-gp4" || (echo "create-gp4 was not found."; exit 1)
@@ -54,11 +53,6 @@ $(INTDIR):
 $(INTDIR)/%.o: src/%.cpp | $(INTDIR) check-toolchain
 	$(CXX) $(CXXFLAGS) -o $@ $<
 
-$(INTDIR)/graphics.o: $(TOOLCHAIN)/samples/_common/graphics.cpp | $(INTDIR) check-toolchain
-	$(CXX) $(CXXFLAGS) -o $@ $<
-
-# create-fself writes the final eboot.bin via --eboot.
-# Keep its intermediate OELF separate; never overwrite eboot.bin with it.
 eboot.bin: $(OBJECTS) $(CPYTHON_LIB) | check-toolchain
 	$(LD) $(OBJECTS) $(CPYTHON_LIB) -o $(INTDIR)/IDE.elf $(LDFLAGS)
 	$(PKGDIR)/create-fself -in=$(INTDIR)/IDE.elf -out=$(INTDIR)/IDE.oelf --eboot "eboot.bin" --paid 0x3800000000000011
@@ -73,7 +67,7 @@ sce_sys/param.sfo: Makefile | check-toolchain
 	$(PKGDIR)/PkgTool.Core sfo_setentry $@ ATTRIBUTE --type Integer --maxsize 4 --value 0
 	$(PKGDIR)/PkgTool.Core sfo_setentry $@ CATEGORY --type Utf8 --maxsize 4 --value 'gd'
 	$(PKGDIR)/PkgTool.Core sfo_setentry $@ CONTENT_ID --type Utf8 --maxsize 48 --value '$(CONTENT_ID)'
-	$(PKGDIR)/PkgTool.Core sfo_setentry $@ DOWNLOAD_DATA_SIZE --type Integer --maxsize 4 --value 0
+	$(PKGDIR)/PkgTool.Core sfo_setentry $@ DOWNLOAD_DATA_SIZE --type Integer --maxsize 8 --value 0
 	$(PKGDIR)/PkgTool.Core sfo_setentry $@ SYSTEM_VER --type Integer --maxsize 4 --value 0
 	$(PKGDIR)/PkgTool.Core sfo_setentry $@ TITLE --type Utf8 --maxsize 128 --value '$(TITLE)'
 	$(PKGDIR)/PkgTool.Core sfo_setentry $@ TITLE_ID --type Utf8 --maxsize 12 --value '$(TITLE_ID)'
