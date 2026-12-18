@@ -8,8 +8,7 @@ bool UsbKeyboard::Init() {
     if (sceKeyboardInit() < 0) return false;
     OrbisUserServiceInitializeParams params{};
     params.priority = ORBIS_KERNEL_PRIO_FIFO_LOWEST;
-    int rc = sceUserServiceInitialize(&params);
-    if (rc < 0 && rc != ORBIS_USER_SERVICE_ERROR_ALREADY_INITIALIZED) return false;
+    sceUserServiceInitialize(&params);
     if (sceUserServiceGetInitialUser(&user_id_) < 0) return false;
     handle_ = sceKeyboardOpen(user_id_, 0, 0, nullptr);
     return handle_ >= 0;
