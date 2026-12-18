@@ -15,22 +15,22 @@ CPYTHON_LIB := build/cpython/libpython3.15.a
 CXX := clang++
 LD := ld.lld
 
-LIBS := -lc -lkernel -lc++ -lSceLibcInternal -lSceNet -lSceSysmodule -lm
+LIBS := -lc -lkernel -lc++ -lSceLibcInternal -lSceNet -lSceSysmodule -lSceVideoOut -lSceKeyboard -lSceUserService -lSceFreeType -lm
 CXXFLAGS := --target=x86_64-pc-freebsd12-elf -D__ORBIS__ -DPS4 -fshort-wchar -fPIC -funwind-tables -c -O2 \
             -isysroot $(TOOLCHAIN) \
             -isystem $(TOOLCHAIN)/include \
             -isystem $(TOOLCHAIN)/include/c++/v1 \
-            -I$(CURDIR)/build/cpython/include
+            -I$(CURDIR)/build/cpython/include -I$(TOOLCHAIN)/samples/_common -DGRAPHICS_USES_FONT
 LDFLAGS := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr \
            -L$(TOOLCHAIN)/lib $(LIBS) $(TOOLCHAIN)/lib/crt1.o
 
 SOURCES := $(wildcard src/*.cpp)
-OBJECTS := $(patsubst src/%.cpp,$(INTDIR)/%.o,$(SOURCES))
+OBJECTS := $(patsubst src/%.cpp,$(INTDIR)/%.o,$(SOURCES)) $(INTDIR)/graphics.o
 MODULES := sce_module/libc.prx sce_module/libSceFios2.prx
 # Keep Python files as dependencies, but let the manifest generator build
 # their directory tree explicitly instead of passing thousands of paths to GP4.
 PYTHON_FILES := $(shell find python -type f -print 2>/dev/null | sort)
-PACKAGE_FILES := eboot.bin sce_sys/param.sfo sce_sys/icon0.png \
+PACKAGE_FILES := eboot.bin sce_sys/param.sfo sce_sys/icon0.png assets/fonts/font.ttf \
                  sce_sys/about/right.sprx $(MODULES)
 
 .PHONY: all clean check-toolchain
@@ -52,6 +52,9 @@ $(INTDIR):
 	mkdir -p $(INTDIR)
 
 $(INTDIR)/%.o: src/%.cpp | $(INTDIR) check-toolchain
+	$(CXX) $(CXXFLAGS) -o $@ $<
+
+$(INTDIR)/graphics.o: $(TOOLCHAIN)/samples/_common/graphics.cpp | $(INTDIR) check-toolchain
 	$(CXX) $(CXXFLAGS) -o $@ $<
 
 # create-fself writes the final eboot.bin via --eboot.
