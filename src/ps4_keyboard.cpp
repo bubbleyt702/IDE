@@ -3,8 +3,6 @@
 #include <cstdio>
 #include <cstring>
 
-extern "C" int sceSysmoduleLoadModule(int moduleId);
-static constexpr int PS4_SYSMODULE_KEYBOARD = 0x0106;
 
 namespace {
 constexpr unsigned USAGE_COUNT = 256;
@@ -29,7 +27,7 @@ void resetKeys() { std::memset(pressed, 0, sizeof(pressed)); }
 
 bool ensureKeyboard() {
     if (!moduleLoaded) {
-        int rc = sceSysmoduleLoadModule(PS4_SYSMODULE_KEYBOARD);
+        int rc = sceSysmoduleLoadModule(ORBIS_SYSMODULE_KEYBOARD);
         std::printf("[IDE] keyboard sysmodule: 0x%x\n", rc);
         moduleLoaded = true;
     }
