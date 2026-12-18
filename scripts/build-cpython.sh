@@ -148,7 +148,7 @@ export LIBS="-lc -lkernel -lSceLibcInternal -lSceNet -lSceSysmodule -lc++ -lm"
 cat > "$WORK_DIR/orbis-config.site" <<'EOF'
 ac_cv_file__dev_ptmx=no
 ac_cv_file__dev_ptc=no
-ac_cv_header_stropts_h=no
+ac_cv_have_decl_I_PUSH=no
 ac_cv_func_pthread_getname_np=no
 ac_cv_func_pthread_get_name_np=no
 ac_cv_func_pthread_setname_np=no
