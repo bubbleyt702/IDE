@@ -466,7 +466,8 @@ class IDEApp {
         DrawText("Ln " + std::to_string(cursorLine_ + 1) + ", Col " + std::to_string(cursorCol_ + 1),
                  1660, SCREEN_H - 10, MUTED);
 
-        SDL_RenderPresent(renderer_);
+        // The OpenOrbis PS4 SDL2 sample presents the software-rendered window
+        // through SDL_UpdateWindowSurface. Do not call SDL_RenderPresent here.
         SDL_UpdateWindowSurface(window_);
     }
 
