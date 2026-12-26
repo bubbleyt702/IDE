@@ -132,7 +132,8 @@ static void quit(const char *why) {
 /* Free flexible memory in MB, or 0 if the query fails. */
 static unsigned free_mb(void) {
     size_t bytes = 0;
-    if (sceKernelAvailableFlexibleMemorySize(&bytes) != 0) return 0;
+    /* The v0.5.4 header types this size_t; the function takes a pointer. */
+    if (sceKernelAvailableFlexibleMemorySize((size_t)&bytes) != 0) return 0;
     return (unsigned)(bytes >> 20);
 }
 
