@@ -1,0 +1,38 @@
+name: cpython
+on:
+  workflow_dispatch:
+  push:
+    paths: ['cpython/**', '.github/workflows/cpython.yml']
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: cpython/out
+          key: cpython-ps4-${{ hashFiles('cpython/build.sh') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.15'
+      - if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y clang lld llvm zip
+          gh release download v0.5.4 -R OpenOrbis/OpenOrbis-PS4-Toolchain -D dl
+          mkdir tc
+          for f in dl/*.tar.gz; do tar -xzf "$f" -C tc; done
+          export OO_PS4_TOOLCHAIN="$(realpath "$(dirname "$(find tc -name link.x -print -quit)")")"
+          bash cpython/build.sh 2>&1 | tee cpython.log
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cpython
+          path: |
+            cpython.log
+            cpython/work/*/config.log
+            cpython/out
