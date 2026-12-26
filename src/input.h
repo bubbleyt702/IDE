@@ -82,7 +82,7 @@ static void mouse_open(int user) {
 static char key_char(int key, int shift, int caps) {
     static const char plain[] = "-=[]\\\\;'`,./";
     static const char shifted[] = "_+{}||:\"~<>?";
-    if (key >= 0x04 && key <= 0x1D) return (char)((shift ^ caps ? 'A' : 'a') + key - 0x04);
+    if (key >= 0x04 && key <= 0x1D) return (char)((shift != caps ? 'A' : 'a') + key - 0x04);
     if (key >= 0x1E && key <= 0x27) return (shift ? "!@#$%^&*()" : "1234567890")[key - 0x1E];
     if (key == 0x2C) return ' ';
     if (key >= 0x2D && key <= 0x38) return (shift ? shifted : plain)[key - 0x2D];
