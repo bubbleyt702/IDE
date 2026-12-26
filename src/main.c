@@ -1,16 +1,21 @@
-/* IDE milestone 1: stable 1080p video output with FPS and worst frame time. */
+/* IDE milestone 1: stable 1080p output, frame timing and controller input. */
 #include <stdint.h>
 #include <stddef.h>
 #include <unistd.h>
 #include <orbis/libkernel.h>
 #include <orbis/VideoOut.h>
 #include <orbis/SystemService.h>
+#include <orbis/UserService.h>
+#include <orbis/Pad.h>
 
 #define W 1920
 #define H 1080
 #define FB_BYTES ((size_t)W * H * 4)
 #define ALIGN 0x200000
 #define RGB(r,g,b) (0x80000000u | ((r) << 16) | ((g) << 8) | (b))
+#define BG RGB(30,30,30)
+#define CUR 32
+#define STEP 8
 
 static uint32_t *fb[2];
 
@@ -31,6 +36,14 @@ static void number(uint32_t *p, int x, int y, unsigned v) {
 }
 
 static void halt(void) { for (;;) usleep(100000); }
+
+/* Returns a pad handle, or -1 so the app still renders without input. */
+static int open_pad(void) {
+    int user;
+    sceUserServiceInitialize(NULL);
+    if (sceUserServiceGetInitialUser(&user) < 0 || scePadInit() < 0) return -1;
+    return scePadOpen(user, 0, 0, NULL);
+}
 
 int main(void) {
     int video = sceVideoOutOpen(ORBIS_VIDEO_USER_MAIN, ORBIS_VIDEO_OUT_BUS_MAIN, 0, 0);
@@ -56,16 +69,33 @@ int main(void) {
 
     /* Static content is drawn once per buffer. */
     for (int i = 0; i < 2; i++) {
-        rect(fb[i], 0, 0, W, H - 32, RGB(30,30,30));
+        rect(fb[i], 0, 0, W, H - 32, BG);
         rect(fb[i], 0, H - 32, W, 32, RGB(0,122,204));
     }
+
+    int pad = open_pad();
+    int x = W / 2, y = H / 2;
+    int oldX[2] = {x, x}, oldY[2] = {y, y};
 
     uint64_t last = sceKernelGetProcessTime(), start = last, worst = 0;
     unsigned frames = 0, fps = 0, worstMs = 0;
     int back = 0;
 
     for (int64_t id = 1;; id++) {
-        rect(fb[back], 40, 40, 72, 100, RGB(30,30,30));
+        OrbisPadData data = {0};
+        if (pad >= 0 && scePadReadState(pad, &data) == 0) {
+            if ((data.buttons & ORBIS_PAD_BUTTON_LEFT) && x >= STEP) x -= STEP;
+            if ((data.buttons & ORBIS_PAD_BUTTON_RIGHT) && x <= W - CUR - STEP) x += STEP;
+            if ((data.buttons & ORBIS_PAD_BUTTON_UP) && y >= 160 + STEP) y -= STEP;
+            if ((data.buttons & ORBIS_PAD_BUTTON_DOWN) && y <= H - 32 - CUR - STEP) y += STEP;
+        }
+
+        rect(fb[back], oldX[back], oldY[back], CUR, CUR, BG);
+        rect(fb[back], x, y, CUR, CUR, RGB(0,122,204));
+        oldX[back] = x;
+        oldY[back] = y;
+
+        rect(fb[back], 40, 40, 72, 100, BG);
         number(fb[back], 40, 40, fps);       /* top: FPS */
         number(fb[back], 40, 100, worstMs);  /* bottom: worst frame, ms */
 

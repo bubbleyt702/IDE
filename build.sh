@@ -8,7 +8,8 @@ rm -rf build && mkdir -p build/sce_sys/about build/sce_module
 clang --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -Wall -Wextra -Werror \
   -isysroot "$T" -isystem "$T/include" -c src/main.c -o build/main.o
 ld.lld -m elf_x86_64 -pie --script "$T/link.x" --eh-frame-hdr -L"$T/lib" \
-  -o build/ide.elf "$T/lib/crt1.o" build/main.o -lc -lkernel -lSceVideoOut -lSceSystemService
+  -o build/ide.elf "$T/lib/crt1.o" build/main.o -lc -lkernel -lSceVideoOut -lSceSystemService \
+  -lSceUserService -lScePad
 cp "$S/sce_sys/about/right.sprx" build/sce_sys/about/
 cp "$S/sce_sys/icon0.png" build/sce_sys/
 cp "$S"/sce_module/* build/sce_module/
