@@ -129,6 +129,13 @@ static void quit(const char *why) {
     for (;;) usleep(100000);
 }
 
+/* Free flexible memory in MB, or 0 if the query fails. */
+static unsigned free_mb(void) {
+    size_t bytes = 0;
+    if (sceKernelAvailableFlexibleMemorySize(&bytes) != 0) return 0;
+    return (unsigned)(bytes >> 20);
+}
+
 /* Returns a pad handle, or -1 so the app still renders without input. */
 static int open_pad(void) {
     int user;
@@ -172,6 +179,7 @@ int main(void) {
 
     uint64_t start = sceKernelGetProcessTime(), last = start, worst = 0;
     unsigned frames = 0, fps = 0, worstMs = 0, slow = 0, optionsHeld = 0;
+    unsigned freeMb = free_mb();
     int back = 0, dirty = 2;
 
     for (int64_t id = 1;; id++) {
@@ -193,8 +201,8 @@ int main(void) {
 
         char status[128];
         snprintf(status, sizeof status,
-                 "Ln %d, Col %d  pick: %c  FPS %u  worst %u ms  slow %u  Hold OPTIONS: quit",
-                 row + 1, col + 1, chars[pick], fps, worstMs, slow);
+                 "Ln %d, Col %d  pick: %c  FPS %u  worst %u ms  slow %u  free %u MB  Hold OPTIONS: quit",
+                 row + 1, col + 1, chars[pick], fps, worstMs, slow, freeMb);
         rect(fb[back], 0, H - 32, W, 32, BLUE);
         draw(fb[back], 16, H - 28, status, WHITE);
 
@@ -218,6 +226,7 @@ int main(void) {
         if (now - start >= 1000000) {
             fps = (unsigned)((frames * 1000000ull + (now - start) / 2) / (now - start));
             worstMs = (unsigned)((worst + 500) / 1000);
+            freeMb = free_mb();
             frames = 0; worst = 0; start = now;
         }
     }
