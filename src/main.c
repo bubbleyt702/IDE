@@ -1,12 +1,15 @@
-/* IDE milestone 1: stable 1080p output, frame timing and controller input. */
+/* IDE: controller-driven text editor with frame timing. */
 #include <stdint.h>
 #include <stddef.h>
+#include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 #include <orbis/libkernel.h>
 #include <orbis/VideoOut.h>
 #include <orbis/SystemService.h>
 #include <orbis/UserService.h>
 #include <orbis/Pad.h>
+#include "font8x8_basic.h"
 
 #define W 1920
 #define H 1080
@@ -14,25 +17,100 @@
 #define ALIGN 0x200000
 #define RGB(r,g,b) (0x80000000u | ((r) << 16) | ((g) << 8) | (b))
 #define BG RGB(30,30,30)
-#define CUR 32
-#define STEP 8
+#define BLUE RGB(0,122,204)
+#define FG RGB(212,212,212)
+#define GREY RGB(133,133,133)
+#define WHITE RGB(255,255,255)
+#define MAXL 200
+#define MAXC 100
+#define ROWS 36
+#define ROWH 28
 
 static uint32_t *fb[2];
+static char text[MAXL][MAXC + 1] = {"def main():", "    print(\"hello\")"};
+static int lines = 2, row, col, top, pick;
+static const char chars[] =
+    "abcdefghijklmnopqrstuvwxyz()\"'.:=_,+-*/#[]{}<>!&|%\\^~$@?;`"
+    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 static void rect(uint32_t *p, int x, int y, int w, int h, uint32_t c) {
     for (int j = y; j < y + h; j++)
         for (int i = x; i < x + w; i++) p[j * W + i] = c;
 }
 
-/* 3x5 digits, 15 bits each, top row in the high bits */
-static void number(uint32_t *p, int x, int y, unsigned v) {
-    static const uint16_t d[10] = {0x7B6F,0x2C97,0x73E7,0x73CF,0x5BC9,
-                                   0x79CF,0x79EF,0x7249,0x7BEF,0x7BCF};
-    if (v > 999) v = 999;
-    for (int n = 2; n >= 0; n--, v /= 10)
-        for (int b = 0; b < 15; b++)
-            if (d[v % 10] & (1 << (14 - b)))
-                rect(p, x + n * 24 + (b % 3) * 6, y + (b / 3) * 6, 6, 6, RGB(255,255,255));
+/* 8x8 glyphs drawn as 16x24; bit 0 is the leftmost pixel. */
+static void draw(uint32_t *p, int x, int y, const char *s, uint32_t c) {
+    for (; *s && x <= W - 16; s++, x += 16) {
+        const char *g = font8x8_basic[*s & 127];
+        for (int j = 0; j < 8; j++)
+            for (int i = 0; i < 8; i++)
+                if (g[j] & (1 << i)) rect(p, x + i * 2, y + j * 3, 2, 3, c);
+    }
+}
+
+static void draw_editor(uint32_t *p) {
+    char num[8];
+    rect(p, 0, 0, W, H - 32, BG);
+    draw(p, 16, 12, "untitled (not saved)", WHITE);
+    for (int i = 0; i < ROWS && top + i < lines; i++) {
+        int y = 52 + i * ROWH;
+        snprintf(num, sizeof num, "%3d", top + i + 1);
+        draw(p, 16, y, num, GREY);
+        draw(p, 96, y, text[top + i], FG);
+    }
+    rect(p, 96 + col * 16, 52 + (row - top) * ROWH + 24, 16, 3, WHITE);
+}
+
+static void insert_char(char c) {
+    int n = (int)strlen(text[row]);
+    if (n >= MAXC || col >= MAXC) return;
+    memmove(text[row] + col + 1, text[row] + col, n - col + 1);
+    text[row][col++] = c;
+}
+
+/* Splits the line at the cursor and indents, one level deeper after ':'. */
+static void new_line(void) {
+    int indent = 0, tail = (int)strlen(text[row] + col);
+    if (lines >= MAXL) return;
+    while (indent < col && text[row][indent] == ' ') indent++;
+    if (col > 0 && text[row][col - 1] == ':') indent += 4;
+    if (indent + tail > MAXC) return;
+    memmove(text[row + 2], text[row + 1], (size_t)(lines - row - 1) * sizeof text[0]);
+    memset(text[row + 1], ' ', indent);
+    memcpy(text[row + 1] + indent, text[row] + col, tail + 1);
+    text[row][col] = 0;
+    lines++; row++; col = indent;
+}
+
+static void backspace(void) {
+    int n = (int)strlen(text[row]);
+    if (col > 0) {
+        memmove(text[row] + col - 1, text[row] + col, n - col + 1);
+        col--;
+    } else if (row > 0) {
+        int prev = (int)strlen(text[row - 1]);
+        if (prev + n > MAXC) return;
+        memcpy(text[row - 1] + prev, text[row], n + 1);
+        memmove(text[row], text[row + 1], (size_t)(lines - row - 1) * sizeof text[0]);
+        lines--; row--; col = prev;
+    }
+}
+
+static void handle(uint32_t b) {
+    int count = (int)sizeof chars - 1;
+    if (b & ORBIS_PAD_BUTTON_UP && row > 0) row--;
+    if (b & ORBIS_PAD_BUTTON_DOWN && row < lines - 1) row++;
+    if (b & ORBIS_PAD_BUTTON_LEFT && col > 0) col--;
+    if (b & ORBIS_PAD_BUTTON_RIGHT) col++;
+    if (col > (int)strlen(text[row])) col = (int)strlen(text[row]);
+    if (b & ORBIS_PAD_BUTTON_L1) pick = (pick + count - 1) % count;
+    if (b & ORBIS_PAD_BUTTON_R1) pick = (pick + 1) % count;
+    if (b & ORBIS_PAD_BUTTON_CROSS) insert_char(chars[pick]);
+    if (b & ORBIS_PAD_BUTTON_CIRCLE) insert_char(' ');
+    if (b & ORBIS_PAD_BUTTON_SQUARE) backspace();
+    if (b & ORBIS_PAD_BUTTON_TRIANGLE) new_line();
+    if (row < top) top = row;
+    if (row >= top + ROWS) top = row - ROWS + 1;
 }
 
 static void halt(void) { for (;;) usleep(100000); }
@@ -67,45 +145,45 @@ int main(void) {
     if (sceVideoOutRegisterBuffers(video, 0, (void **)fb, 2, &attr) != 0) halt();
     sceVideoOutSetFlipRate(video, 0);
 
-    /* Static content is drawn once per buffer. */
-    for (int i = 0; i < 2; i++) {
-        rect(fb[i], 0, 0, W, H - 32, BG);
-        rect(fb[i], 0, H - 32, W, 32, RGB(0,122,204));
-    }
-
     int pad = open_pad();
-    int x = W / 2, y = H / 2;
-    int oldX[2] = {x, x}, oldY[2] = {y, y};
+    uint32_t held[32] = {0};
+    const uint32_t repeats = ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN |
+        ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_L1 |
+        ORBIS_PAD_BUTTON_R1 | ORBIS_PAD_BUTTON_SQUARE;
 
-    uint64_t last = sceKernelGetProcessTime(), start = last, worst = 0;
+    uint64_t start = sceKernelGetProcessTime(), last = start, worst = 0;
     unsigned frames = 0, fps = 0, worstMs = 0;
-    int back = 0;
+    int back = 0, dirty = 2;
 
     for (int64_t id = 1;; id++) {
         OrbisPadData data = {0};
+        uint32_t fire = 0;
         if (pad >= 0 && scePadReadState(pad, &data) == 0) {
-            if ((data.buttons & ORBIS_PAD_BUTTON_LEFT) && x >= STEP) x -= STEP;
-            if ((data.buttons & ORBIS_PAD_BUTTON_RIGHT) && x <= W - CUR - STEP) x += STEP;
-            if ((data.buttons & ORBIS_PAD_BUTTON_UP) && y >= 160 + STEP) y -= STEP;
-            if ((data.buttons & ORBIS_PAD_BUTTON_DOWN) && y <= H - 32 - CUR - STEP) y += STEP;
+            for (int i = 0; i < 32; i++) {
+                uint32_t bit = 1u << i;
+                held[i] = (data.buttons & bit) ? held[i] + 1 : 0;
+                if (held[i] == 1 || ((repeats & bit) && held[i] > 20 && held[i] % 4 == 0))
+                    fire |= bit;
+            }
         }
+        if (fire) { handle(fire); dirty = 2; }
 
-        rect(fb[back], oldX[back], oldY[back], CUR, CUR, BG);
-        rect(fb[back], x, y, CUR, CUR, RGB(0,122,204));
-        oldX[back] = x;
-        oldY[back] = y;
+        /* The text area is redrawn only after input, once per buffer. */
+        if (dirty) { draw_editor(fb[back]); dirty--; }
 
-        rect(fb[back], 40, 40, 72, 100, BG);
-        number(fb[back], 40, 40, fps);       /* top: FPS */
-        number(fb[back], 40, 100, worstMs);  /* bottom: worst frame, ms */
+        char status[128];
+        snprintf(status, sizeof status, "Ln %d, Col %d   L1/R1 pick: %c   FPS %u   worst %u ms",
+                 row + 1, col + 1, chars[pick], fps, worstMs);
+        rect(fb[back], 0, H - 32, W, 32, BLUE);
+        draw(fb[back], 16, H - 28, status, WHITE);
 
         sceVideoOutSubmitFlip(video, back, ORBIS_VIDEO_OUT_FLIP_VSYNC, id);
         for (;;) {
-            OrbisVideoOutFlipStatus status;
+            OrbisVideoOutFlipStatus flip;
             OrbisKernelEvent ev;
             int count;
-            sceVideoOutGetFlipStatus(video, &status);
-            if (status.flipArg >= id) break;
+            sceVideoOutGetFlipStatus(video, &flip);
+            if (flip.flipArg >= id) break;
             if (sceKernelWaitEqueue(queue, &ev, 1, &count, 0) != 0) break;
         }
         if (id == 1) sceSystemServiceHideSplashScreen();
