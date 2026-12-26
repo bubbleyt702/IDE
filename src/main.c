@@ -25,6 +25,8 @@
 #define MAXC 100
 #define ROWS 36
 #define ROWH 28
+#define SLOW_US 25000     /* a frame this long missed a 60 Hz refresh */
+#define QUIT_FRAMES 60    /* hold OPTIONS this long to quit */
 
 static uint32_t *fb[2];
 static char text[MAXL][MAXC + 1] = {"def main():", "    print(\"hello\")"};
@@ -113,7 +115,19 @@ static void handle(uint32_t b) {
     if (row >= top + ROWS) top = row - ROWS + 1;
 }
 
-static void halt(void) { for (;;) usleep(100000); }
+/* Appends to a log that can be read over FTP. */
+static void note(const char *msg) {
+    FILE *f = fopen("/data/ide.log", "a");
+    if (!f) return;
+    fprintf(f, "%s\n", msg);
+    fclose(f);
+}
+
+static void quit(const char *why) {
+    note(why);
+    sceSystemServiceLoadExec("exit", NULL);
+    for (;;) usleep(100000);
+}
 
 /* Returns a pad handle, or -1 so the app still renders without input. */
 static int open_pad(void) {
@@ -124,56 +138,63 @@ static int open_pad(void) {
 }
 
 int main(void) {
+    note("start");
     int video = sceVideoOutOpen(ORBIS_VIDEO_USER_MAIN, ORBIS_VIDEO_OUT_BUS_MAIN, 0, 0);
-    if (video < 0) halt();
+    if (video < 0) quit("error: video open");
 
     OrbisKernelEqueue queue;
-    if (sceKernelCreateEqueue(&queue, "flip") < 0) halt();
+    if (sceKernelCreateEqueue(&queue, "flip") < 0) quit("error: event queue");
     sceVideoOutAddFlipEvent(queue, video, 0);
 
     size_t stride = (FB_BYTES + ALIGN - 1) / ALIGN * ALIGN;
     off_t phys;
     void *mem = NULL;
     if (sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(),
-                                      stride * 2, ALIGN, 3, &phys) < 0) halt();
-    if (sceKernelMapDirectMemory(&mem, stride * 2, 0x33, 0, phys, ALIGN) < 0) halt();
+                                      stride * 2, ALIGN, 3, &phys) < 0)
+        quit("error: allocate video memory");
+    if (sceKernelMapDirectMemory(&mem, stride * 2, 0x33, 0, phys, ALIGN) < 0)
+        quit("error: map video memory");
     fb[0] = (uint32_t *)mem;
     fb[1] = (uint32_t *)((char *)mem + stride);
 
     OrbisVideoOutBufferAttribute attr;
     sceVideoOutSetBufferAttribute(&attr, 0x80000000, 1, 0, W, H, W);
-    if (sceVideoOutRegisterBuffers(video, 0, (void **)fb, 2, &attr) != 0) halt();
+    if (sceVideoOutRegisterBuffers(video, 0, (void **)fb, 2, &attr) != 0)
+        quit("error: register buffers");
     sceVideoOutSetFlipRate(video, 0);
 
     int pad = open_pad();
+    if (pad < 0) note("error: controller open");
     uint32_t held[32] = {0};
     const uint32_t repeats = ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN |
         ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_L1 |
         ORBIS_PAD_BUTTON_R1 | ORBIS_PAD_BUTTON_SQUARE;
 
     uint64_t start = sceKernelGetProcessTime(), last = start, worst = 0;
-    unsigned frames = 0, fps = 0, worstMs = 0;
+    unsigned frames = 0, fps = 0, worstMs = 0, slow = 0, optionsHeld = 0;
     int back = 0, dirty = 2;
 
     for (int64_t id = 1;; id++) {
         OrbisPadData data = {0};
         uint32_t fire = 0;
-        if (pad >= 0 && scePadReadState(pad, &data) == 0) {
-            for (int i = 0; i < 32; i++) {
-                uint32_t bit = 1u << i;
-                held[i] = (data.buttons & bit) ? held[i] + 1 : 0;
-                if (held[i] == 1 || ((repeats & bit) && held[i] > 20 && held[i] % 4 == 0))
-                    fire |= bit;
-            }
+        if (pad >= 0 && scePadReadState(pad, &data) != 0) data.buttons = 0;
+        for (int i = 0; i < 32; i++) {
+            uint32_t bit = 1u << i;
+            held[i] = (data.buttons & bit) ? held[i] + 1 : 0;
+            if (held[i] == 1 || ((repeats & bit) && held[i] > 20 && held[i] % 4 == 0))
+                fire |= bit;
         }
+        optionsHeld = (data.buttons & ORBIS_PAD_BUTTON_OPTIONS) ? optionsHeld + 1 : 0;
+        if (optionsHeld >= QUIT_FRAMES) quit("quit");
         if (fire) { handle(fire); dirty = 2; }
 
         /* The text area is redrawn only after input, once per buffer. */
         if (dirty) { draw_editor(fb[back]); dirty--; }
 
         char status[128];
-        snprintf(status, sizeof status, "Ln %d, Col %d   L1/R1 pick: %c   FPS %u   worst %u ms",
-                 row + 1, col + 1, chars[pick], fps, worstMs);
+        snprintf(status, sizeof status,
+                 "Ln %d, Col %d  pick: %c  FPS %u  worst %u ms  slow %u  Hold OPTIONS: quit",
+                 row + 1, col + 1, chars[pick], fps, worstMs, slow);
         rect(fb[back], 0, H - 32, W, 32, BLUE);
         draw(fb[back], 16, H - 28, status, WHITE);
 
@@ -191,6 +212,7 @@ int main(void) {
 
         uint64_t now = sceKernelGetProcessTime();   /* microseconds */
         if (now - last > worst) worst = now - last;
+        if (id > 60 && now - last > SLOW_US) slow++;  /* ignore startup */
         last = now;
         frames++;
         if (now - start >= 1000000) {
