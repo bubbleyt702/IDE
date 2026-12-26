@@ -1,4 +1,4 @@
-/* IDE: VS Code-style layout, controller-driven editor, frame timing. */
+/* IDE: VS Code-style editor with controller, USB keyboard and mouse. */
 #include <stdint.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -10,6 +10,7 @@
 #include <orbis/UserService.h>
 #include <orbis/Pad.h>
 #include "font8x8_basic.h"
+#include "input.h"
 
 #define W 1920
 #define H 1080
@@ -38,9 +39,11 @@
 #define QUIT_FRAMES 60    /* hold OPTIONS this long to quit */
 
 static uint32_t *fb[2];
+static uint32_t canvas[W * H]; /* the UI without the mouse pointer */
 static char text[MAXL][MAXC + 1] = {"def main():", "    print(\"hello\")"};
 static int lines = 2, row, col, top, pick;
 static int sidebar = 1, panel = 1;
+static int viewGx, viewLeft;
 static char output[LOGN][80];
 static int logCount;
 static const char chars[] =
@@ -62,6 +65,26 @@ static void draw(uint32_t *p, int x, int y, const char *s, uint32_t c) {
     }
 }
 
+/* Plain arrow: X is the outline, o the fill. Clipped at the screen edges. */
+static void draw_pointer(uint32_t *p, int x, int y) {
+    static const char *shape[] = {
+        "X", "XX", "XoX", "XooX", "XoooX", "XooooX", "XoooooX", "XooooooX",
+        "XoooooooX", "XooooXXXX", "XooXoX", "XoX XoX", "XX  XoX", "X    XoX",
+        "     XoX", "      XX"};
+    for (int j = 0; j < 16; j++)
+        for (int i = 0; shape[j][i]; i++) {
+            int px = x + i * 2, py = y + j * 2;
+            if (shape[j][i] != ' ' && px <= W - 2 && py <= H - 2)
+                rect(p, px, py, 2, 2, shape[j][i] == 'X' ? RGB(0,0,0) : WHITE);
+        }
+}
+
+static void restore(uint32_t *p, int x, int y) {
+    int w = x + 24 > W ? W - x : 24;
+    for (int j = y; j < y + 32 && j < H; j++)
+        memcpy(p + j * W + x, canvas + j * W + x, (size_t)w * 4);
+}
+
 static int visible_rows(void) {
     return ((panel ? PANEL_Y : STATUS_Y) - TEXT_Y) / ROWH;
 }
@@ -72,8 +95,10 @@ static void draw_ui(uint32_t *p) {
     int cols = (W - gx) / 16 - 1;
     int left = col >= cols ? col - cols + 1 : 0;
     char num[8];
+    viewGx = gx;
+    viewLeft = left;
 
-    rect(p, 0, 0, W, STATUS_Y, BG);
+    rect(p, 0, 0, W, H, BG);
 
     /* Activity bar: the Explorer icon is lit while the sidebar is open. */
     rect(p, 0, 0, ACT_W, STATUS_Y, ACT);
@@ -148,23 +173,79 @@ static void backspace(void) {
     }
 }
 
+static void delete_forward(void) {
+    int oldRow = row, oldCol = col;
+    if (col < (int)strlen(text[row])) {
+        col++;
+        backspace();
+    } else if (row < lines - 1) {
+        row++;
+        col = 0;
+        backspace();
+        if (row != oldRow) { row = oldRow; col = oldCol; }
+    }
+}
+
+/* Keeps the cursor inside the text and on screen. */
+static void clamp_view(void) {
+    if (row < 0) row = 0;
+    if (row > lines - 1) row = lines - 1;
+    if (col > (int)strlen(text[row])) col = (int)strlen(text[row]);
+    if (col < 0) col = 0;
+    if (row < top) top = row;
+    if (row >= top + visible_rows()) top = row - visible_rows() + 1;
+}
+
 static void handle(uint32_t b) {
     int count = (int)sizeof chars - 1;
     if (b & ORBIS_PAD_BUTTON_L2) sidebar = !sidebar;
     if (b & ORBIS_PAD_BUTTON_R2) panel = !panel;
-    if (b & ORBIS_PAD_BUTTON_UP && row > 0) row--;
-    if (b & ORBIS_PAD_BUTTON_DOWN && row < lines - 1) row++;
-    if (b & ORBIS_PAD_BUTTON_LEFT && col > 0) col--;
+    if (b & ORBIS_PAD_BUTTON_UP) row--;
+    if (b & ORBIS_PAD_BUTTON_DOWN) row++;
+    if (b & ORBIS_PAD_BUTTON_LEFT) col--;
     if (b & ORBIS_PAD_BUTTON_RIGHT) col++;
-    if (col > (int)strlen(text[row])) col = (int)strlen(text[row]);
     if (b & ORBIS_PAD_BUTTON_L1) pick = (pick + count - 1) % count;
     if (b & ORBIS_PAD_BUTTON_R1) pick = (pick + 1) % count;
+    clamp_view();
     if (b & ORBIS_PAD_BUTTON_CROSS) insert_char(chars[pick]);
     if (b & ORBIS_PAD_BUTTON_CIRCLE) insert_char(' ');
     if (b & ORBIS_PAD_BUTTON_SQUARE) backspace();
     if (b & ORBIS_PAD_BUTTON_TRIANGLE) new_line();
-    if (row < top) top = row;
-    if (row >= top + visible_rows()) top = row - visible_rows() + 1;
+    clamp_view();
+}
+
+static void handle_key(int key, uint32_t mod) {
+    static int caps;
+    if (mod & 0x11) { /* Ctrl shortcuts, as in VS Code */
+        if (key == 0x05) sidebar = !sidebar; /* Ctrl+B */
+        if (key == 0x0D) panel = !panel;     /* Ctrl+J */
+    } else {
+        char c = key_char(key, (mod & 0x22) != 0, caps);
+        if (c) insert_char(c);
+        if (key == 0x39) caps = !caps;
+        if (key == 0x28) new_line();
+        if (key == 0x2A) backspace();
+        if (key == 0x2B) for (int i = 0; i < 4; i++) insert_char(' ');
+        if (key == 0x4C) delete_forward();
+        if (key == 0x4A) col = 0;
+        if (key == 0x4D) col = MAXC;
+        if (key == 0x4F) col++;
+        if (key == 0x50) col--;
+        if (key == 0x51) row++;
+        if (key == 0x52) row--;
+    }
+    clamp_view();
+}
+
+/* Left click: toggle the Explorer or place the text cursor. */
+static void click(int x, int y) {
+    if (x < ACT_W) {
+        if (y < 64) sidebar = !sidebar;
+    } else if (x >= viewGx - 8 && y >= TEXT_Y && y < TEXT_Y + visible_rows() * ROWH) {
+        row = top + (y - TEXT_Y) / ROWH;
+        col = viewLeft + (x - viewGx + 8) / 16;
+    }
+    clamp_view();
 }
 
 /* Shows a message in the Output panel and appends it to a log file. */
@@ -194,14 +275,6 @@ static unsigned free_mb(void) {
     return (unsigned)(bytes >> 20);
 }
 
-/* Returns a pad handle, or -1 so the app still renders without input. */
-static int open_pad(void) {
-    int user;
-    sceUserServiceInitialize(NULL);
-    if (sceUserServiceGetInitialUser(&user) < 0 || scePadInit() < 0) return -1;
-    return scePadOpen(user, 0, 0, NULL);
-}
-
 int main(void) {
     note("IDE started");
     int video = sceVideoOutOpen(ORBIS_VIDEO_USER_MAIN, ORBIS_VIDEO_OUT_BUS_MAIN, 0, 0);
@@ -229,9 +302,18 @@ int main(void) {
     sceVideoOutSetFlipRate(video, 0);
     note("video ready: 1920x1080");
 
-    int pad = open_pad();
+    int user = 0, pad = -1;
+    sceUserServiceInitialize(NULL);
+    if (sceUserServiceGetInitialUser(&user) >= 0) {
+        if (scePadInit() >= 0) pad = scePadOpen(user, 0, 0, NULL);
+        keyboard_open(user);
+        mouse_open(user);
+    }
     note(pad < 0 ? "error: controller open" : "controller ready");
-    note("L2: sidebar  R2: output  hold OPTIONS: quit");
+    note(kbHandle < 0 ? "keyboard unavailable" : "keyboard driver ready");
+    note(mouseHandle < 0 ? "mouse unavailable" : "mouse driver ready");
+    note("L2/Ctrl+B: sidebar  R2/Ctrl+J: output  hold OPTIONS: quit");
+
     uint32_t held[32] = {0};
     const uint32_t repeats = ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN |
         ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_L1 |
@@ -241,6 +323,9 @@ int main(void) {
     unsigned frames = 0, fps = 0, worstMs = 0, slow = 0, optionsHeld = 0;
     unsigned freeMb = free_mb();
     int back = 0, dirty = 2;
+    int mx = W / 2, my = H / 2, pointer = 0;
+    int oldX[2] = {W / 2, W / 2}, oldY[2] = {H / 2, H / 2};
+    draw_ui(canvas);
 
     for (int64_t id = 1;; id++) {
         OrbisPadData data = {0};
@@ -254,10 +339,32 @@ int main(void) {
         }
         optionsHeld = (data.buttons & ORBIS_PAD_BUTTON_OPTIONS) ? optionsHeld + 1 : 0;
         if (optionsHeld >= QUIT_FRAMES) quit("quit");
-        if (fire) { handle(fire); dirty = 2; }
 
-        /* The window is redrawn only after input, once per buffer. */
-        if (dirty) { draw_ui(fb[back]); dirty--; }
+        int changed = 0, keys[16], dx, dy, wheel;
+        uint32_t mod, clicked;
+        if (fire) { handle(fire); changed = 1; }
+        int count = keyboard_poll(keys, &mod);
+        for (int i = 0; i < count; i++) { handle_key(keys[i], mod); changed = 1; }
+        if (mouse_poll(&dx, &dy, &wheel, &clicked)) {
+            pointer = 1;
+            mx += dx;
+            my += dy;
+            if (mx < 0) mx = 0;
+            if (mx > W - 1) mx = W - 1;
+            if (my < 0) my = 0;
+            if (my > H - 1) my = H - 1;
+            if (wheel) { row -= wheel > 0 ? 3 : -3; clamp_view(); changed = 1; }
+            if (clicked & 1) { click(mx, my); changed = 1; }
+        }
+
+        /* The UI is rebuilt only after input, then copied to each buffer. */
+        if (changed) { draw_ui(canvas); dirty = 2; }
+        if (dirty) {
+            memcpy(fb[back], canvas, FB_BYTES);
+            dirty--;
+        } else {
+            restore(fb[back], oldX[back], oldY[back]);
+        }
 
         char status[128];
         snprintf(status, sizeof status,
@@ -265,15 +372,18 @@ int main(void) {
                  row + 1, col + 1, chars[pick], fps, worstMs, slow, freeMb);
         rect(fb[back], 0, STATUS_Y, W, 32, BLUE);
         draw(fb[back], 16, STATUS_Y + 4, status, WHITE);
+        if (pointer) draw_pointer(fb[back], mx, my);
+        oldX[back] = mx;
+        oldY[back] = my;
 
         sceVideoOutSubmitFlip(video, back, ORBIS_VIDEO_OUT_FLIP_VSYNC, id);
         for (;;) {
             OrbisVideoOutFlipStatus flip;
             OrbisKernelEvent ev;
-            int count;
+            int events;
             sceVideoOutGetFlipStatus(video, &flip);
             if (flip.flipArg >= id) break;
-            if (sceKernelWaitEqueue(queue, &ev, 1, &count, 0) != 0) break;
+            if (sceKernelWaitEqueue(queue, &ev, 1, &events, 0) != 0) break;
         }
         if (id == 1) sceSystemServiceHideSplashScreen();
         back ^= 1;
