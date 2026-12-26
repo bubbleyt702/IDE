@@ -1,4 +1,4 @@
-/* IDE: controller-driven text editor with frame timing. */
+/* IDE: VS Code-style layout, controller-driven editor, frame timing. */
 #include <stdint.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -17,20 +17,32 @@
 #define ALIGN 0x200000
 #define RGB(r,g,b) (0x80000000u | ((r) << 16) | ((g) << 8) | (b))
 #define BG RGB(30,30,30)
+#define SIDE RGB(37,37,38)
+#define ACT RGB(51,51,51)
+#define SEL RGB(55,55,61)
 #define BLUE RGB(0,122,204)
 #define FG RGB(212,212,212)
 #define GREY RGB(133,133,133)
 #define WHITE RGB(255,255,255)
 #define MAXL 200
 #define MAXC 100
-#define ROWS 36
+#define ACT_W 56
+#define SIDE_W 300
+#define TAB_H 40
+#define STATUS_Y (H - 32)
+#define PANEL_Y 832
+#define TEXT_Y 52
 #define ROWH 28
+#define LOGN 6
 #define SLOW_US 25000     /* a frame this long missed a 60 Hz refresh */
 #define QUIT_FRAMES 60    /* hold OPTIONS this long to quit */
 
 static uint32_t *fb[2];
 static char text[MAXL][MAXC + 1] = {"def main():", "    print(\"hello\")"};
 static int lines = 2, row, col, top, pick;
+static int sidebar = 1, panel = 1;
+static char output[LOGN][80];
+static int logCount;
 static const char chars[] =
     "abcdefghijklmnopqrstuvwxyz()\"'.:=_,+-*/#[]{}<>!&|%\\^~$@?;`"
     "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -50,17 +62,55 @@ static void draw(uint32_t *p, int x, int y, const char *s, uint32_t c) {
     }
 }
 
-static void draw_editor(uint32_t *p) {
+static int visible_rows(void) {
+    return ((panel ? PANEL_Y : STATUS_Y) - TEXT_Y) / ROWH;
+}
+
+static void draw_ui(uint32_t *p) {
+    int ex = ACT_W + (sidebar ? SIDE_W : 0);
+    int gx = ex + 80;
+    int cols = (W - gx) / 16 - 1;
+    int left = col >= cols ? col - cols + 1 : 0;
     char num[8];
-    rect(p, 0, 0, W, H - 32, BG);
-    draw(p, 16, 12, "untitled (not saved)", WHITE);
-    for (int i = 0; i < ROWS && top + i < lines; i++) {
-        int y = 52 + i * ROWH;
-        snprintf(num, sizeof num, "%3d", top + i + 1);
-        draw(p, 16, y, num, GREY);
-        draw(p, 96, y, text[top + i], FG);
+
+    rect(p, 0, 0, W, STATUS_Y, BG);
+
+    /* Activity bar: the Explorer icon is lit while the sidebar is open. */
+    rect(p, 0, 0, ACT_W, STATUS_Y, ACT);
+    if (sidebar) rect(p, 0, 8, 3, 48, WHITE);
+    rect(p, 22, 16, 20, 26, sidebar ? WHITE : GREY);
+    rect(p, 14, 24, 20, 26, sidebar ? WHITE : GREY);
+    rect(p, 17, 27, 14, 20, ACT);
+
+    if (sidebar) {
+        rect(p, ACT_W, 0, SIDE_W, STATUS_Y, SIDE);
+        draw(p, ACT_W + 16, 12, "EXPLORER", GREY);
+        draw(p, ACT_W + 16, 60, "OPEN EDITORS", FG);
+        rect(p, ACT_W, 92, SIDE_W, 32, SEL);
+        draw(p, ACT_W + 32, 96, "untitled", WHITE);
     }
-    rect(p, 96 + col * 16, 52 + (row - top) * ROWH + 24, 16, 3, WHITE);
+
+    rect(p, ex, 0, W - ex, TAB_H, SIDE);
+    rect(p, ex, 0, 200, TAB_H, BG);
+    rect(p, ex, 0, 200, 2, BLUE);
+    draw(p, ex + 16, 10, "untitled", WHITE);
+
+    for (int i = 0; i < visible_rows() && top + i < lines; i++) {
+        int y = TEXT_Y + i * ROWH;
+        snprintf(num, sizeof num, "%3d", top + i + 1);
+        draw(p, ex + 16, y, num, GREY);
+        if ((int)strlen(text[top + i]) > left) draw(p, gx, y, text[top + i] + left, FG);
+    }
+    rect(p, gx + (col - left) * 16, TEXT_Y + (row - top) * ROWH + 24, 16, 3, WHITE);
+
+    if (panel) {
+        rect(p, ex, PANEL_Y, W - ex, STATUS_Y - PANEL_Y, BG);
+        rect(p, ex, PANEL_Y, W - ex, 1, SEL);
+        draw(p, ex + 16, PANEL_Y + 10, "OUTPUT", WHITE);
+        rect(p, ex + 16, PANEL_Y + 36, 96, 2, BLUE);
+        for (int i = 0; i < LOGN && i < logCount; i++)
+            draw(p, ex + 16, PANEL_Y + 46 + i * 28, output[i], FG);
+    }
 }
 
 static void insert_char(char c) {
@@ -100,6 +150,8 @@ static void backspace(void) {
 
 static void handle(uint32_t b) {
     int count = (int)sizeof chars - 1;
+    if (b & ORBIS_PAD_BUTTON_L2) sidebar = !sidebar;
+    if (b & ORBIS_PAD_BUTTON_R2) panel = !panel;
     if (b & ORBIS_PAD_BUTTON_UP && row > 0) row--;
     if (b & ORBIS_PAD_BUTTON_DOWN && row < lines - 1) row++;
     if (b & ORBIS_PAD_BUTTON_LEFT && col > 0) col--;
@@ -112,11 +164,16 @@ static void handle(uint32_t b) {
     if (b & ORBIS_PAD_BUTTON_SQUARE) backspace();
     if (b & ORBIS_PAD_BUTTON_TRIANGLE) new_line();
     if (row < top) top = row;
-    if (row >= top + ROWS) top = row - ROWS + 1;
+    if (row >= top + visible_rows()) top = row - visible_rows() + 1;
 }
 
-/* Appends to a log that can be read over FTP. */
+/* Shows a message in the Output panel and appends it to a log file. */
 static void note(const char *msg) {
+    if (logCount == LOGN) {
+        memmove(output[0], output[1], (LOGN - 1) * sizeof output[0]);
+        logCount--;
+    }
+    snprintf(output[logCount++], sizeof output[0], "%s", msg);
     FILE *f = fopen("/data/ide.log", "a");
     if (!f) return;
     fprintf(f, "%s\n", msg);
@@ -146,7 +203,7 @@ static int open_pad(void) {
 }
 
 int main(void) {
-    note("start");
+    note("IDE started");
     int video = sceVideoOutOpen(ORBIS_VIDEO_USER_MAIN, ORBIS_VIDEO_OUT_BUS_MAIN, 0, 0);
     if (video < 0) quit("error: video open");
 
@@ -170,9 +227,11 @@ int main(void) {
     if (sceVideoOutRegisterBuffers(video, 0, (void **)fb, 2, &attr) != 0)
         quit("error: register buffers");
     sceVideoOutSetFlipRate(video, 0);
+    note("video ready: 1920x1080");
 
     int pad = open_pad();
-    if (pad < 0) note("error: controller open");
+    note(pad < 0 ? "error: controller open" : "controller ready");
+    note("L2: sidebar  R2: output  hold OPTIONS: quit");
     uint32_t held[32] = {0};
     const uint32_t repeats = ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN |
         ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_L1 |
@@ -197,15 +256,15 @@ int main(void) {
         if (optionsHeld >= QUIT_FRAMES) quit("quit");
         if (fire) { handle(fire); dirty = 2; }
 
-        /* The text area is redrawn only after input, once per buffer. */
-        if (dirty) { draw_editor(fb[back]); dirty--; }
+        /* The window is redrawn only after input, once per buffer. */
+        if (dirty) { draw_ui(fb[back]); dirty--; }
 
         char status[128];
         snprintf(status, sizeof status,
-                 "Ln %d, Col %d  pick: %c  FPS %u  worst %u ms  slow %u  free %u MB  Hold OPTIONS: quit",
+                 "Ln %d, Col %d  Spaces: 4  pick: %c  FPS %u  worst %u ms  slow %u  free %u MB",
                  row + 1, col + 1, chars[pick], fps, worstMs, slow, freeMb);
-        rect(fb[back], 0, H - 32, W, 32, BLUE);
-        draw(fb[back], 16, H - 28, status, WHITE);
+        rect(fb[back], 0, STATUS_Y, W, 32, BLUE);
+        draw(fb[back], 16, STATUS_Y + 4, status, WHITE);
 
         sceVideoOutSubmitFlip(video, back, ORBIS_VIDEO_OUT_FLIP_VSYNC, id);
         for (;;) {
