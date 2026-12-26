@@ -1,4 +1,4 @@
-/* USB keyboard and mouse.
+/* USB keyboard, mouse and analog stick.
  * Keyboard loading and mouse usage adapted from sealedace/retroarch-ps4,
  * input/drivers/ps4_input.c (GPL-3.0), a RetroArch port.
  * System calls are bound by symbol name, so toolchain header differences
@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
+#include <orbis/Pad.h>
 
 int k_load(const char *, size_t, const void *, uint32_t, void *, void *)
     __asm__("sceKernelLoadStartModule");
@@ -86,10 +87,13 @@ static char key_char(int key, int shift, int caps) {
     if (key >= 0x1E && key <= 0x27) return (shift ? "!@#$%^&*()" : "1234567890")[key - 0x1E];
     if (key == 0x2C) return ' ';
     if (key >= 0x2D && key <= 0x38) return (shift ? shifted : plain)[key - 0x2D];
+    /* numeric keypad: / * - + then 1-9, 0 and . */
+    if (key >= 0x54 && key <= 0x57) return "/*-+"[key - 0x54];
+    if (key >= 0x59 && key <= 0x63) return "1234567890."[key - 0x59];
     return 0;
 }
 
-/* Fills out[] with keys pressed or repeating this frame. */
+/* Fills out[16] with keys pressed or repeating this frame. */
 static int keyboard_poll(int *out, uint32_t *modifiers) {
     static unsigned held[256];
     static uint8_t down[256];
@@ -106,7 +110,12 @@ static int keyboard_poll(int *out, uint32_t *modifiers) {
     }
     for (int k = 4; k < 0xE0; k++) {
         held[k] = down[k] ? held[k] + 1 : 0;
-        if ((held[k] == 1 || (held[k] > 30 && held[k] % 3 == 0)) && n < 16) out[n++] = k;
+        if (!(held[k] == 1 || (held[k] > 30 && held[k] % 3 == 0))) continue;
+        if (k == 0x4B || k == 0x4E) { /* Page Up/Down: ten arrow presses */
+            for (int i = 0; i < 10 && n < 16; i++) out[n++] = k == 0x4B ? 0x52 : 0x51;
+        } else if (n < 16) {
+            out[n++] = k == 0x58 ? 0x28 : k; /* keypad Enter */
+        }
     }
     return n;
 }
@@ -130,3 +139,15 @@ static int mouse_poll(int *dx, int *dy, int *wheel, uint32_t *clicked) {
     }
     return n > 0;
 }
+
+/* The left stick acts as the D-pad, so it gets the same key repeat. */
+static int pad_read_with_stick(int handle, OrbisPadData *data) {
+    int result = scePadReadState(handle, data);
+    if (result != 0) return result;
+    if (data->leftStick.x < 48) data->buttons |= ORBIS_PAD_BUTTON_LEFT;
+    if (data->leftStick.x > 208) data->buttons |= ORBIS_PAD_BUTTON_RIGHT;
+    if (data->leftStick.y < 48) data->buttons |= ORBIS_PAD_BUTTON_UP;
+    if (data->leftStick.y > 208) data->buttons |= ORBIS_PAD_BUTTON_DOWN;
+    return 0;
+}
+#define scePadReadState pad_read_with_stick
