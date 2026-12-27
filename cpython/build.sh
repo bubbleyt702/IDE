@@ -26,11 +26,12 @@ exec clang "\${flags[@]}" -nostdlib -fuse-ld=lld -Wl,-m,elf_x86_64 -pie \\
 EOF
 chmod +x "$WORK/ps4-cc"
 
-# Modules that need libraries or OS features the PS4 build does not have yet.
+# Modules that need libraries or OS features the PS4 build does not have yet.\n# The bundled hash and Expat extensions also require HACL/Expat objects that\n# are not included in this cross-build's libpython archive.
 skip=()
 for m in zlib _bz2 _lzma _zstd readline _ctypes _uuid _sqlite3 _ssl _hashlib \
          _curses _curses_panel _dbm _gdbm _tkinter syslog grp pwd resource termios \
-         _posixshmem _multiprocessing _socket mmap fcntl; do
+         _posixshmem _multiprocessing _socket mmap fcntl \
+         _blake2 _hmac _md5 _sha1 _sha2 _sha3 pyexpat; do
   skip+=("py_cv_module_$m=n/a")
 done
 
