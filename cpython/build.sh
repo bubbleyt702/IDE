@@ -5,16 +5,19 @@ VER=3.15.3
 T="$OO_PS4_TOOLCHAIN"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="$HERE/work"; OUT="$HERE/out"
-rm -rf "$WORK" "$OUT"; mkdir -p "$WORK" "$OUT"
+rm -rf "$WORK" "$OUT"; mkdir -p "$WORK/shim" "$OUT"
 curl -fsSL "https://www.python.org/ftp/python/$VER/Python-$VER.tgz" | tar -xz -C "$WORK"
+
+# The toolchain's stropts.h redeclares ioctl with a different type.
+# An empty header placed first on the include path hides it.
+: > "$WORK/shim/stropts.h"
 
 # Compiler wrapper: configure needs one command that can also link.
 # -fshort-wchar: the toolchain headers define a 16-bit wchar_t.
 # -U__FreeBSD__: the headers are not FreeBSD's, so skip FreeBSD-only code.
-# -Dd_ino=d_fileno: struct dirent uses the BSD field name.
 cat > "$WORK/ps4-cc" <<EOF
 #!/bin/bash
-flags=(--target=x86_64-pc-freebsd12-elf -U__FreeBSD__ -Dd_ino=d_fileno -fPIC -funwind-tables -fshort-wchar -isysroot "$T" -isystem "$T/include")
+flags=(--target=x86_64-pc-freebsd12-elf -U__FreeBSD__ -fPIC -funwind-tables -fshort-wchar -isysroot "$T" -isystem "$WORK/shim" -isystem "$T/include")
 for a in "\$@"; do
   case "\$a" in -c|-E|-S|--version|-v|-V|-qversion|-print*|-dump*) exec clang "\${flags[@]}" "\$@";; esac
 done
@@ -36,10 +39,12 @@ for f in explicit_bzero pthread_getname_np pthread_set_name_np sysctlbyname \
          sendfile chflags; do
   skip+=("ac_cv_func_$f=no")
 done
-# stropts.h declares ioctl differently from the rest of the toolchain.
 skip+=(ac_cv_have_chflags=no ac_cv_header_stropts_h=no)
 
 cd "$WORK/Python-$VER"
+# struct dirent has no d_ino here, so os.scandir reports inode 0.
+sed -i 's/direntp->d_ino/0/g' Modules/posixmodule.c
+
 # PKG_CONFIG=false stops configure picking up the build machine's libraries.
 ./configure --host=x86_64-pc-linux-musl --build=x86_64-pc-linux-gnu \
   --with-build-python="$(command -v python3)" \
@@ -52,7 +57,8 @@ cd "$WORK/Python-$VER"
 # -k keeps going after an error, so one run lists every problem.
 if ! make -k -j"$(nproc)" "libpython${VER%.*}.a" > "$WORK/make.log" 2>&1; then
   echo "===== ERRORS ====="
-  grep -E 'error:' "$WORK/make.log" | sed "s|$WORK/Python-$VER/||" | sort -u | head -60
+  # Include the lines around each error: they name the file that caused it.
+  grep -B4 -A2 -E 'error:' "$WORK/make.log" | grep -vE 'ps4-cc -c' | sed "s|$WORK/Python-$VER/||" | head -60
   cp "$WORK/make.log" "$WORK/Python-$VER/config.log" "$OUT/"
   exit 1
 fi
