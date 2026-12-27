@@ -12,6 +12,8 @@
 #include "font8x8_basic.h"
 #include "input.h"
 
+int py_run(const char *source, char *out, size_t size); /* python.c */
+
 #define W 1920
 #define H 1080
 #define FB_BYTES ((size_t)W * H * 4)
@@ -23,6 +25,7 @@
 #define BAR RGB(60,60,60)
 #define SEL RGB(55,55,61)
 #define BLUE RGB(0,122,204)
+#define GREEN RGB(137,209,133)
 #define FG RGB(212,212,212)
 #define GREY RGB(133,133,133)
 #define WHITE RGB(255,255,255)
@@ -42,8 +45,8 @@
 
 static uint32_t *fb[2];
 static uint32_t canvas[W * H]; /* the UI without the mouse pointer */
-static char text[MAXL][MAXC + 1] = {"def main():", "    print(\"hello\")"};
-static int lines = 2, row, col, top, pick;
+static char text[MAXL][MAXC + 1] = {"def main():", "    print(\"hello\")", "", "main()"};
+static int lines = 4, row, col, top, pick;
 static int sidebar = 1, panel = 1;
 static int viewGx, viewLeft;
 static char output[LOGN][80];
@@ -142,7 +145,7 @@ static void draw_ui(uint32_t *p) {
 
     rect(p, 0, 0, W, MENU_H, BAR);
     for (int i = 0, x = 12; i < 8; i++) {
-        draw(p, x, 4, menus[i], i == 3 || i == 7 ? WHITE : GREY);
+        draw(p, x, 4, menus[i], i == 3 || i == 5 || i == 7 ? WHITE : GREY);
         x += (int)strlen(menus[i]) * 16 + 24;
     }
     draw(p, W - 700, 4, "untitled - IDE", GREY);
@@ -168,8 +171,8 @@ static void draw_ui(uint32_t *p) {
     rect(p, ex, MENU_H, 200, TAB_H, BG);
     rect(p, ex, MENU_H, 200, 2, BLUE);
     draw(p, ex + 16, MENU_H + 10, "untitled", WHITE);
-    for (int i = 0; i < 20; i++) /* Run button, not available yet */
-        rect(p, W - 48, MENU_H + 10 + i, i < 10 ? i * 2 + 2 : (19 - i) * 2 + 2, 1, GREY);
+    for (int i = 0; i < 20; i++) /* Run button */
+        rect(p, W - 48, MENU_H + 10 + i, i < 10 ? i * 2 + 2 : (19 - i) * 2 + 2, 1, GREEN);
 
     for (int i = 0; i < visible_rows() && top + i < lines; i++) {
         int y = TEXT_Y + i * ROWH;
@@ -251,6 +254,44 @@ static void clamp_view(void) {
     if (row >= top + visible_rows()) top = row - visible_rows() + 1;
 }
 
+/* Shows a message in the Output panel and appends it to a log file. */
+static void note(const char *msg) {
+    if (logCount == LOGN) {
+        memmove(output[0], output[1], (LOGN - 1) * sizeof output[0]);
+        logCount--;
+    }
+    snprintf(output[logCount++], sizeof output[0], "%s", msg);
+    FILE *f = fopen("/data/ide.log", "a");
+    if (!f) return;
+    fprintf(f, "%s\n", msg);
+    fclose(f);
+}
+
+/* Runs the editor text. The screen does not update until Python returns. */
+static void run_code(void) {
+    static char source[MAXL * (MAXC + 1) + 1];
+    static char result[4096];
+    size_t n = 0;
+    for (int i = 0; i < lines; i++) {
+        size_t len = strlen(text[i]);
+        memcpy(source + n, text[i], len);
+        n += len;
+        source[n++] = '\n';
+    }
+    source[n] = 0;
+    panel = 1;
+    note("> Run untitled.py");
+    py_run(source, result, sizeof result);
+    if (!result[0]) note("(finished, no output)");
+    for (char *s = result; *s;) {
+        char *end = strchr(s, '\n');
+        if (end) *end = 0;
+        note(s);
+        if (!end) break;
+        s = end + 1;
+    }
+}
+
 static void handle(uint32_t b) {
     int count = (int)sizeof chars - 1;
     if (b & ORBIS_PAD_BUTTON_L2) sidebar = !sidebar;
@@ -271,7 +312,9 @@ static void handle(uint32_t b) {
 
 static void handle_key(int key, uint32_t mod) {
     static int caps;
-    if (mod & 0x11) { /* Ctrl shortcuts, as in VS Code */
+    if (key == 0x3E) { /* F5 */
+        run_code();
+    } else if (mod & 0x11) { /* Ctrl shortcuts, as in VS Code */
         if (key == 0x05) sidebar = !sidebar; /* Ctrl+B */
         if (key == 0x0D) panel = !panel;     /* Ctrl+J */
     } else {
@@ -292,19 +335,6 @@ static void handle_key(int key, uint32_t mod) {
     clamp_view();
 }
 
-/* Shows a message in the Output panel and appends it to a log file. */
-static void note(const char *msg) {
-    if (logCount == LOGN) {
-        memmove(output[0], output[1], (LOGN - 1) * sizeof output[0]);
-        logCount--;
-    }
-    snprintf(output[logCount++], sizeof output[0], "%s", msg);
-    FILE *f = fopen("/data/ide.log", "a");
-    if (!f) return;
-    fprintf(f, "%s\n", msg);
-    fclose(f);
-}
-
 static void unavailable(const char *name) {
     char msg[80];
     snprintf(msg, sizeof msg, "%s: not available yet", name);
@@ -319,7 +349,8 @@ static void click(int x, int y) {
             int w = (int)strlen(menus[i]) * 16 + 24;
             if (x >= mx - 12 && x < mx - 12 + w) {
                 if (i == 3) sidebar = !sidebar; /* View */
-                else if (i == 7) note("Ctrl+B: sidebar  Ctrl+J: panel  hold OPTIONS: quit");
+                else if (i == 5) run_code();
+                else if (i == 7) note("F5: run  Ctrl+B: sidebar  Ctrl+J: panel  hold OPTIONS: quit");
                 else unavailable(menus[i]);
             }
             mx += w;
@@ -330,7 +361,7 @@ static void click(int x, int y) {
         else if (i == 0) sidebar = !sidebar;
         else if (i < 5) unavailable(views[i]);
     } else if (y < MENU_H + TAB_H) {
-        if (x >= W - 64) unavailable("Run");
+        if (x >= W - 64) run_code();
     } else if (sidebar && x < ex) {
         if (y >= MENU_H + 148 && y < MENU_H + 172) unavailable("Outline");
         if (y >= MENU_H + 188 && y < MENU_H + 212) unavailable("Timeline");
@@ -398,7 +429,7 @@ int main(void) {
     note(pad < 0 ? "error: controller open" : "controller ready");
     note(kbHandle < 0 ? "keyboard unavailable" : "keyboard driver ready");
     note(mouseHandle < 0 ? "mouse unavailable" : "mouse driver ready");
-    note("L2/Ctrl+B: sidebar  R2/Ctrl+J: output  hold OPTIONS: quit");
+    note("F5: run  Ctrl+B: sidebar  Ctrl+J: panel  hold OPTIONS: quit");
 
     uint32_t held[32] = {0};
     const uint32_t repeats = ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN |
