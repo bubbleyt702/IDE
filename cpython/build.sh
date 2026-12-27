@@ -10,9 +10,10 @@ curl -fsSL "https://www.python.org/ftp/python/$VER/Python-$VER.tgz" | tar -xz -C
 
 # Compiler wrapper: configure needs one command that can also link.
 # -fshort-wchar: the toolchain headers define a 16-bit wchar_t.
+# -U__FreeBSD__: the headers are not FreeBSD's, so skip FreeBSD-only code.
 cat > "$WORK/ps4-cc" <<EOF
 #!/bin/bash
-flags=(--target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -fshort-wchar -isysroot "$T" -isystem "$T/include")
+flags=(--target=x86_64-pc-freebsd12-elf -U__FreeBSD__ -fPIC -funwind-tables -fshort-wchar -isysroot "$T" -isystem "$T/include")
 for a in "\$@"; do
   case "\$a" in -c|-E|-S|--version|-v|-V|-qversion|-print*|-dump*) exec clang "\${flags[@]}" "\$@";; esac
 done
@@ -27,6 +28,11 @@ for m in zlib _bz2 _lzma _zstd readline _ctypes _uuid _sqlite3 _ssl _hashlib \
          _curses _curses_panel _dbm _gdbm _tkinter syslog grp pwd resource termios \
          _posixshmem _multiprocessing _socket mmap fcntl; do
   skip+=("py_cv_module_$m=n/a")
+done
+
+# Functions that link but have no declaration or header in the toolchain.
+for f in explicit_bzero pthread_getname_np pthread_set_name_np sysctlbyname; do
+  skip+=("ac_cv_func_$f=no")
 done
 
 cd "$WORK/Python-$VER"
