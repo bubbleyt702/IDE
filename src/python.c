@@ -1,6 +1,7 @@
 /* Runs Python source and returns what it printed, or its traceback. */
 #include <Python.h>
 #include <stdio.h>
+#include <time.h>
 
 #define ZIP "/app0/stdlib.zip"
 
@@ -22,6 +23,9 @@ static int start(void) {
     c.site_import = 0;
     c.write_bytecode = 0;
     c.install_signal_handlers = 0;
+    /* The system random call fails here, so supply the hash seed. */
+    c.use_hash_seed = 1;
+    c.hash_seed = (unsigned long)time(NULL) & 0xffffffffUL;
     c.module_search_paths_set = 1;
     PyStatus s = PyConfig_SetString(&c, &c.home, L"/app0");
     if (!PyStatus_Exception(s))
