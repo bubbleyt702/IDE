@@ -5,6 +5,11 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: cpython/out
+          key: cpython-ps4-${{ hashFiles('cpython/build.sh') }}
+          fail-on-cache-miss: true
       - name: Install tools
         run: sudo apt-get update && sudo apt-get install -y clang lld
       - name: Get OpenOrbis v0.5.4
@@ -15,7 +20,7 @@ jobs:
           mkdir tc
           for f in dl/*.tar.gz; do tar -xzf "$f" -C tc; done
           L=$(find tc -name link.x -print -quit)
-          test -n "$L" || { ls -R dl tc | head -50; exit 1; }
+          test -n "$L" || exit 1
           echo "OO_PS4_TOOLCHAIN=$(realpath "$(dirname "$L")")" >> "$GITHUB_ENV"
       - name: Build
         run: bash build.sh 2>&1 | tee build.log
