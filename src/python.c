@@ -1,20 +1,44 @@
-/* Runs Python source and returns what it printed, or its traceback.
- * Not called by the editor yet: this step only proves CPython links. */
+/* Runs Python source and returns what it printed, or its traceback. */
 #include <Python.h>
 #include <stdio.h>
 
+#define ZIP "/app0/stdlib.zip"
+
+static char failure[1024]; /* why startup failed; empty if it has not */
+
+/* Returns 0 once Python is running. */
 static int start(void) {
+    long size = -1;
+    FILE *f = fopen(ZIP, "rb");
+    if (f) {
+        fseek(f, 0, SEEK_END);
+        size = ftell(f);
+        fclose(f);
+    }
+    freopen("/data/python.log", "w", stderr);
+
     PyConfig c;
     PyConfig_InitIsolatedConfig(&c);
     c.site_import = 0;
     c.write_bytecode = 0;
     c.install_signal_handlers = 0;
     c.module_search_paths_set = 1;
-    PyWideStringList_Append(&c.module_search_paths, L"/app0/stdlib.zip");
-    PyConfig_SetString(&c, &c.home, L"/app0");
-    PyStatus s = Py_InitializeFromConfig(&c);
+    PyStatus s = PyConfig_SetString(&c, &c.home, L"/app0");
+    if (!PyStatus_Exception(s))
+        s = PyWideStringList_Append(&c.module_search_paths, L"/app0/stdlib.zip");
+    if (!PyStatus_Exception(s))
+        s = Py_InitializeFromConfig(&c);
     PyConfig_Clear(&c);
-    return PyStatus_Exception(s) ? -1 : 0;
+    if (!PyStatus_Exception(s)) return 0;
+
+    /* Short lines, so each fits the Output panel. */
+    snprintf(failure, sizeof failure,
+             "Python failed to start\nstdlib.zip bytes: %ld\nin: %.60s\n%.75s\n%.75s",
+             size, s.func ? s.func : "?",
+             s.err_msg ? s.err_msg : "no message",
+             s.err_msg && strlen(s.err_msg) > 75 ? s.err_msg + 75 : "");
+    fflush(stderr);
+    return -1;
 }
 
 int py_run(const char *source, char *out, size_t size) {
@@ -27,8 +51,9 @@ int py_run(const char *source, char *out, size_t size) {
         "except BaseException:\n"
         "    traceback.print_exc()\n"
         "RESULT = buf.getvalue()\n";
-    if (!Py_IsInitialized() && start() != 0) {
-        snprintf(out, size, "Python failed to start");
+    /* A failed startup cannot safely be retried in the same process. */
+    if (failure[0] || (!Py_IsInitialized() && start() != 0)) {
+        snprintf(out, size, "%s", failure);
         return -1;
     }
     PyObject *g = PyDict_New();
