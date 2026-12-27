@@ -5,8 +5,8 @@ ID=IV0000-IDEE00001_00-IDE0000000000000
 export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 chmod +x "$B"/*
 rm -rf build && mkdir -p build/sce_sys/about build/sce_module
-# Public-domain bitmap font, pinned to one commit.
-curl -fsSL -o build/font8x8_basic.h \
+# Public-domain bitmap font, pinned to one commit. Retries temporary server errors.
+curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o build/font8x8_basic.h \
   https://raw.githubusercontent.com/dhepper/font8x8/8e279d2d864e79128e96188a6b9526cfa3fbfef9/font8x8_basic.h
 clang --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -Wall -Wextra -Werror \
   -Wno-constant-conversion -Ibuild \
