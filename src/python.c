@@ -2,39 +2,49 @@
 #include <Python.h>
 #include <stdio.h>
 #include <time.h>
-
-#define LOG "/data/python.log"
+#include <unistd.h>
+#include <fcntl.h>
 
 static char failure[1024]; /* why startup failed; empty if it has not */
-static int logOpen;
+static int errPipe[2] = {-1, -1};
 
-/* Puts the error and the end of Python's log into failure. The Output
- * panel keeps the last lines, which is where a traceback names its cause. */
+/* The app cannot write log files, so error output goes into a pipe.
+ * Non-blocking, so a full pipe cannot freeze the app. */
+static void capture_stderr(void) {
+    if (pipe(errPipe) != 0) {
+        errPipe[0] = errPipe[1] = -1;
+        return;
+    }
+    fcntl(errPipe[0], F_SETFL, O_NONBLOCK);
+    fcntl(errPipe[1], F_SETFL, O_NONBLOCK);
+    dup2(errPipe[1], 2);
+}
+
+/* Puts the error and the end of Python's error output into failure. The
+ * Output panel keeps the last lines, where a traceback names its cause. */
 static void explain(const char *msg) {
-    char tail[601];
+    static char text[8192];
     size_t n = 0;
     fflush(stderr);
-    FILE *f = fopen(LOG, "rb");
-    if (f) {
-        fseek(f, 0, SEEK_END);
-        long len = ftell(f);
-        fseek(f, len > 600 ? len - 600 : 0, SEEK_SET);
-        n = fread(tail, 1, 600, f);
-        fclose(f);
+    while (errPipe[0] >= 0 && n < sizeof text - 1) {
+        long got = read(errPipe[0], text + n, sizeof text - 1 - n);
+        if (got <= 0) break;
+        n += (size_t)got;
     }
-    while (n && tail[n - 1] == '\n') n--;
-    tail[n] = 0;
+    while (n && text[n - 1] == '\n') n--;
+    text[n] = 0;
     /* Keep only the last five lines. */
-    char *from = tail + n;
-    for (int lines = 0; from > tail; from--)
+    char *from = text + n;
+    for (int lines = 0; from > text; from--)
         if (from[-1] == '\n' && ++lines == 5) break;
     snprintf(failure, sizeof failure, "Python failed: %.60s\n%s", msg,
-             n ? from : logOpen ? "(python.log is empty)" : "(cannot write python.log)");
+             n ? from : errPipe[0] >= 0 ? "(Python printed no details)"
+                                        : "(could not capture details)");
 }
 
 /* Returns 0 once Python is running. */
 static int start(void) {
-    logOpen = freopen(LOG, "w", stderr) != NULL;
+    capture_stderr();
 
     PyConfig c;
     PyConfig_InitIsolatedConfig(&c);
