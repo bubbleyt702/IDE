@@ -3,20 +3,38 @@
 #include <stdio.h>
 #include <time.h>
 
-#define ZIP "/app0/stdlib.zip"
+#define LOG "/data/python.log"
 
 static char failure[1024]; /* why startup failed; empty if it has not */
+static int logOpen;
+
+/* Puts the error and the end of Python's log into failure. The Output
+ * panel keeps the last lines, which is where a traceback names its cause. */
+static void explain(const char *msg) {
+    char tail[601];
+    size_t n = 0;
+    fflush(stderr);
+    FILE *f = fopen(LOG, "rb");
+    if (f) {
+        fseek(f, 0, SEEK_END);
+        long len = ftell(f);
+        fseek(f, len > 600 ? len - 600 : 0, SEEK_SET);
+        n = fread(tail, 1, 600, f);
+        fclose(f);
+    }
+    while (n && tail[n - 1] == '\n') n--;
+    tail[n] = 0;
+    /* Keep only the last five lines. */
+    char *from = tail + n;
+    for (int lines = 0; from > tail; from--)
+        if (from[-1] == '\n' && ++lines == 5) break;
+    snprintf(failure, sizeof failure, "Python failed: %.60s\n%s", msg,
+             n ? from : logOpen ? "(python.log is empty)" : "(cannot write python.log)");
+}
 
 /* Returns 0 once Python is running. */
 static int start(void) {
-    long size = -1;
-    FILE *f = fopen(ZIP, "rb");
-    if (f) {
-        fseek(f, 0, SEEK_END);
-        size = ftell(f);
-        fclose(f);
-    }
-    freopen("/data/python.log", "w", stderr);
+    logOpen = freopen(LOG, "w", stderr) != NULL;
 
     PyConfig c;
     PyConfig_InitIsolatedConfig(&c);
@@ -27,7 +45,16 @@ static int start(void) {
     c.use_hash_seed = 1;
     c.hash_seed = (unsigned long)time(NULL) & 0xffffffffUL;
     c.module_search_paths_set = 1;
+
+    /* Give every path, so Python has nothing to search for. */
     PyStatus s = PyConfig_SetString(&c, &c.home, L"/app0");
+    if (!PyStatus_Exception(s)) s = PyConfig_SetString(&c, &c.program_name, L"/app0/eboot.bin");
+    if (!PyStatus_Exception(s)) s = PyConfig_SetString(&c, &c.executable, L"/app0/eboot.bin");
+    if (!PyStatus_Exception(s)) s = PyConfig_SetString(&c, &c.base_executable, L"/app0/eboot.bin");
+    if (!PyStatus_Exception(s)) s = PyConfig_SetString(&c, &c.prefix, L"/app0");
+    if (!PyStatus_Exception(s)) s = PyConfig_SetString(&c, &c.exec_prefix, L"/app0");
+    if (!PyStatus_Exception(s)) s = PyConfig_SetString(&c, &c.base_prefix, L"/app0");
+    if (!PyStatus_Exception(s)) s = PyConfig_SetString(&c, &c.base_exec_prefix, L"/app0");
     if (!PyStatus_Exception(s))
         s = PyWideStringList_Append(&c.module_search_paths, L"/app0/stdlib.zip");
     if (!PyStatus_Exception(s))
@@ -35,13 +62,7 @@ static int start(void) {
     PyConfig_Clear(&c);
     if (!PyStatus_Exception(s)) return 0;
 
-    /* Short lines, so each fits the Output panel. */
-    snprintf(failure, sizeof failure,
-             "Python failed to start\nstdlib.zip bytes: %ld\nin: %.60s\n%.75s\n%.75s",
-             size, s.func ? s.func : "?",
-             s.err_msg ? s.err_msg : "no message",
-             s.err_msg && strlen(s.err_msg) > 75 ? s.err_msg + 75 : "");
-    fflush(stderr);
+    explain(s.err_msg ? s.err_msg : "no message");
     return -1;
 }
 
